@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="470" viewBox="0 0 1200 470" role="img" aria-labelledby="title description">
+  <title id="title">A focused database subset</title>
+  <desc id="description">A few blue seed records select a connected slice from a much larger gray record population, which is exported as a compact subset.sql graph.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f5f8ff"/>
+      <stop offset="1" stop-color="#f1fbf8"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#0ea5a4"/>
+    </linearGradient>
+    <pattern id="records" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="5" cy="5" r="3.5" fill="#cbd5e1"/>
+      <circle cx="17" cy="17" r="3.5" fill="#d7e0eb"/>
+    </pattern>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="7" stdDeviation="10" flood-color="#1e3a5f" flood-opacity="0.09"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0l10 5-10 5z" fill="#8ba1bd"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; }
+      .heading { font-size: 18px; font-weight: 700; fill: #172b4d; }
+      .muted { fill: #71819a; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+  <rect width="1200" height="470" rx="24" fill="url(#background)"/>
+  <circle cx="1100" cy="25" r="115" fill="#d9f3f0" opacity=".45"/>
+  <circle cx="90" cy="445" r="110" fill="#dce8ff" opacity=".42"/>
+
+  <text x="44" y="49" class="eyebrow" fill="#3976c9">VAGABIT SUBSET BUNDLE</text>
+  <text x="44" y="84" font-size="28" font-weight="750" fill="#142844">Keep the data you need. Leave the rest behind.</text>
+  <text x="44" y="109" font-size="14" class="muted">A few seeds pull in their related records—not a copy of the whole database.</text>
+
+  <g filter="url(#shadow)">
+    <rect x="42" y="137" width="690" height="285" rx="18" fill="#fff" stroke="#e1e9f3"/>
+    <rect x="66" y="196" width="642" height="198" rx="12" fill="#f7f9fc" stroke="#edf1f6"/>
+  </g>
+  <text x="68" y="168" class="heading">Production database</text>
+  <text x="68" y="187" font-size="11" class="muted">A large population of records across related tables</text>
+  <rect x="82" y="207" width="610" height="174" rx="8" fill="url(#records)"/>
+
+  <!-- Selected connected records within the larger record population -->
+  <path d="M374 269L423 245L472 274L455 324L402 334L366 305Z" fill="#bfdbfe" opacity=".55"/>
+  <path d="M374 269L423 245L472 274M374 269L366 305L402 334L455 324L472 274M402 334L423 245M366 305L455 324" fill="none" stroke="#4385db" stroke-width="2" opacity=".8"/>
+  <circle cx="374" cy="269" r="8" fill="#2563eb" stroke="#fff" stroke-width="3"/>
+  <circle cx="423" cy="245" r="7" fill="#0ea5a4" stroke="#fff" stroke-width="3"/>
+  <circle cx="472" cy="274" r="7" fill="#0ea5a4" stroke="#fff" stroke-width="3"/>
+  <circle cx="366" cy="305" r="6" fill="#60a5fa" stroke="#fff" stroke-width="3"/>
+  <circle cx="402" cy="334" r="7" fill="#0ea5a4" stroke="#fff" stroke-width="3"/>
+  <circle cx="455" cy="324" r="6" fill="#60a5fa" stroke="#fff" stroke-width="3"/>
+  <circle cx="402" cy="286" r="5" fill="#93c5fd"/>
+  <circle cx="447" cy="292" r="5" fill="#93c5fd"/>
+  <ellipse cx="418" cy="290" rx="77" ry="65" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6 5"/>
+  <rect x="459" y="211" width="123" height="24" rx="12" fill="#eaf3ff"/>
+  <text x="520" y="227" text-anchor="middle" font-size="10" font-weight="700" fill="#2865a5">CONNECTED SLICE</text>
+  <circle cx="91" cy="405" r="5" fill="#2563eb"/>
+  <text x="103" y="409" font-size="10" fill="#667991">seed record</text>
+  <circle cx="195" cy="405" r="5" fill="#0ea5a4"/>
+  <text x="207" y="409" font-size="10" fill="#667991">related records</text>
+  <circle cx="323" cy="405" r="5" fill="#cbd5e1"/>
+  <text x="335" y="409" font-size="10" fill="#667991">unselected records</text>
+
+  <path d="M750 280h70" stroke="#8ba1bd" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="785" y="260" text-anchor="middle" font-size="10" font-weight="650" fill="#71819a">extract</text>
+
+  <g filter="url(#shadow)">
+    <rect x="841" y="137" width="317" height="285" rx="18" fill="#fff" stroke="#dce9e9"/>
+  </g>
+  <rect x="841" y="137" width="317" height="53" rx="18" fill="url(#accent)"/>
+  <path d="M841 174v16h317v-16" fill="url(#accent)"/>
+  <path d="M867 158h18v20h-18zm4 5h10m-10 5h10m-10 5h7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+  <text x="897" y="170" class="mono" font-size="15" font-weight="700" fill="#fff">subset.sql</text>
+  <text x="865" y="217" font-size="11" class="muted">Small, related and ready to use</text>
+  <rect x="865" y="233" width="269" height="119" rx="11" fill="#f8fbff" stroke="#e4ecf5"/>
+  <path d="M914 273L969 256L1024 276M914 273L939 315L1001 318L1024 276M939 315L969 256M1001 318L969 256" fill="none" stroke="#9db7d2" stroke-width="2"/>
+  <circle cx="914" cy="273" r="10" fill="#2563eb" stroke="#fff" stroke-width="3"/>
+  <circle cx="969" cy="256" r="8" fill="#0ea5a4" stroke="#fff" stroke-width="3"/>
+  <circle cx="1024" cy="276" r="8" fill="#0ea5a4" stroke="#fff" stroke-width="3"/>
+  <circle cx="939" cy="315" r="7" fill="#60a5fa" stroke="#fff" stroke-width="3"/>
+  <circle cx="1001" cy="318" r="7" fill="#60a5fa" stroke="#fff" stroke-width="3"/>
+  <text x="999" y="372" text-anchor="middle" font-size="12" font-weight="700" fill="#247b70">Illustrative: 80 M records → 312 records</text>
+  <text x="999" y="393" text-anchor="middle" font-size="10" class="muted">Example scale only · actual size depends on selection</text>
+  <text x="44" y="450" font-size="10" fill="#8191a6">Seed selection · Foreign-key traversal · Compact relational export</text>
+</svg>

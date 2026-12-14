@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="410" viewBox="0 0 1200 410" role="img" aria-labelledby="title description">
+  <title id="title">Why create a database subset?</title>
+  <desc id="description">A production database is copied in full to three environments, compared with selecting and anonymizing a smaller dataset before sharing it with those same environments.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5f8ff"/><stop offset="1" stop-color="#f1fbf8"/></linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#0ea5a4"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".08"/></filter>
+    <marker id="copy-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0l8 4-8 4z" fill="#a7b3c2"/></marker>
+    <marker id="subset-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0l8 4-8 4z" fill="#77a99c"/></marker>
+    <symbol id="database" viewBox="0 0 56 48">
+      <path d="M4 9v28c0 4 11 7 24 7s24-3 24-7V9" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.7"/>
+      <path d="M4 22c0 4 11 7 24 7s24-3 24-7" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="1.3"/>
+      <ellipse cx="28" cy="9" rx="24" ry="7" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.7"/>
+    </symbol>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .heading { font-size: 15px; font-weight: 700; fill: #172b4d; }
+      .muted { fill: #71819a; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .connector { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+      .database-full { color: #8994a2; }
+      .database-subset { color: #159276; }
+      .metric-label { font-size: 8px; font-weight: 700; letter-spacing: .45px; fill: #71819a; }
+      .metric-value { font-size: 9px; font-weight: 700; }
+    </style>
+  </defs>
+  <rect width="1200" height="410" rx="22" fill="url(#canvas)"/>
+  <text x="36" y="43" font-size="11" font-weight="700" letter-spacing="1.5" fill="#3976c9">WHY SUBSET?</text>
+  <text x="36" y="72" font-size="23" font-weight="750" fill="#142844">Useful data for non-production—without moving the whole production database</text>
+
+  <g filter="url(#shadow)">
+    <rect x="32" y="96" width="556" height="270" rx="16" fill="#fff" stroke="#e7e5e3"/>
+    <rect x="612" y="96" width="556" height="270" rx="16" fill="#fff" stroke="#dce9e9"/>
+  </g>
+  <path d="M48 96h524a16 16 0 0 1 16 16v26H32v-26a16 16 0 0 1 16-16z" fill="#f4f3f2"/>
+  <circle cx="56" cy="117" r="6" fill="#e07a68"/>
+  <text x="73" y="122" class="heading">Copying the full production database</text>
+  <path d="M628 96h524a16 16 0 0 1 16 16v26H612v-26a16 16 0 0 1 16-16z" fill="#eaf6f3"/>
+  <circle cx="636" cy="117" r="6" fill="#159276"/>
+  <text x="653" y="122" class="heading">Sharing a focused, anonymized subset</text>
+
+  <g>
+    <use href="#database" x="286" y="143" width="48" height="41" class="database-full"/>
+    <circle cx="298" cy="155" r="2.5" fill="#e07a68"/><circle cx="315" cy="164" r="2.5" fill="#e07a68"/><circle cx="322" cy="154" r="2.5" fill="#e07a68"/>
+    <text x="344" y="159" font-size="9" font-weight="700" letter-spacing=".5" fill="#53657c">PRODUCTION DATABASE</text>
+    <text x="344" y="174" font-size="9" fill="#71819a">2 TB · real personal data</text>
+    <path d="M310 184v9" class="connector" stroke="#a7b3c2" marker-end="url(#copy-arrow)"/>
+    <rect x="251" y="195" width="118" height="26" rx="13" fill="#f1f3f5" stroke="#dce2e8"/>
+    <text x="310" y="212" text-anchor="middle" font-size="9" font-weight="700" letter-spacing=".35" fill="#687789">FULL COPY ×3</text>
+
+    <path d="M310 221v8H126v9M310 229v9M310 229h184v9" class="connector" stroke="#a7b3c2" marker-end="url(#copy-arrow)"/>
+    <use href="#database" x="102" y="239" width="48" height="41" class="database-full"/>
+    <circle cx="119" cy="256" r="2.5" fill="#e07a68"/><circle cx="133" cy="264" r="2.5" fill="#e07a68"/>
+    <use href="#database" x="286" y="239" width="48" height="41" class="database-full"/>
+    <circle cx="303" cy="256" r="2.5" fill="#e07a68"/><circle cx="317" cy="264" r="2.5" fill="#e07a68"/>
+    <use href="#database" x="470" y="239" width="48" height="41" class="database-full"/>
+    <circle cx="487" cy="256" r="2.5" fill="#e07a68"/><circle cx="501" cy="264" r="2.5" fill="#e07a68"/>
+    <g text-anchor="middle" font-size="9" font-weight="650" fill="#53657c">
+      <text x="126" y="290">Development</text><text x="310" y="290">QA / UAT</text><text x="494" y="290">Vendor access</text>
+    </g>
+    <g>
+      <rect x="100" y="296" width="52" height="17" rx="8.5" fill="#f2e9e7"/><text x="126" y="308" text-anchor="middle" font-size="8.5" font-weight="700" fill="#a9584d">2 TB</text>
+      <rect x="284" y="296" width="52" height="17" rx="8.5" fill="#f2e9e7"/><text x="310" y="308" text-anchor="middle" font-size="8.5" font-weight="700" fill="#a9584d">2 TB</text>
+      <rect x="468" y="296" width="52" height="17" rx="8.5" fill="#f2e9e7"/><text x="494" y="308" text-anchor="middle" font-size="8.5" font-weight="700" fill="#a9584d">2 TB</text>
+    </g>
+  </g>
+
+  <g>
+    <use href="#database" x="866" y="143" width="48" height="41" class="database-full"/>
+    <circle cx="878" cy="155" r="2.5" fill="#e07a68"/><circle cx="895" cy="164" r="2.5" fill="#e07a68"/><circle cx="902" cy="154" r="2.5" fill="#e07a68"/>
+    <text x="924" y="159" font-size="9" font-weight="700" letter-spacing=".5" fill="#53657c">PRODUCTION DATABASE</text>
+    <text x="924" y="174" font-size="9" fill="#71819a">2 TB · real personal data</text>
+    <path d="M890 184v9" class="connector" stroke="#77a99c" marker-end="url(#subset-arrow)"/>
+    <rect x="811" y="195" width="158" height="26" rx="13" fill="#edf8f4" stroke="#cce8df"/>
+    <path d="M826 202h12l-4 5v6l-4 2v-8z" fill="none" stroke="#168b73" stroke-width="1.3" stroke-linejoin="round"/>
+    <text x="897" y="212" text-anchor="middle" font-size="8.5" font-weight="700" letter-spacing=".25" fill="#327766">SELECT + ANONYMIZE</text>
+
+    <path d="M890 221v8H706v9M890 229v9M890 229h184v9" class="connector" stroke="#77a99c" marker-end="url(#subset-arrow)"/>
+    <use href="#database" x="690" y="247" width="32" height="28" class="database-subset"/>
+    <circle cx="701" cy="258" r="2" fill="#2563eb"/><circle cx="711" cy="264" r="2" fill="#0ea5a4"/>
+    <use href="#database" x="874" y="247" width="32" height="28" class="database-subset"/>
+    <circle cx="885" cy="258" r="2" fill="#2563eb"/><circle cx="895" cy="264" r="2" fill="#0ea5a4"/>
+    <use href="#database" x="1058" y="247" width="32" height="28" class="database-subset"/>
+    <circle cx="1069" cy="258" r="2" fill="#2563eb"/><circle cx="1079" cy="264" r="2" fill="#0ea5a4"/>
+    <g text-anchor="middle" font-size="9" font-weight="650" fill="#536f6c">
+      <text x="706" y="290">Development</text><text x="890" y="290">QA / UAT</text><text x="1074" y="290">Vendor access</text>
+    </g>
+    <g>
+      <rect x="680" y="296" width="52" height="17" rx="8.5" fill="#e3f4ee"/><text x="706" y="308" text-anchor="middle" font-size="8.5" font-weight="700" fill="#13866e">3 MB</text>
+      <rect x="864" y="296" width="52" height="17" rx="8.5" fill="#e3f4ee"/><text x="890" y="308" text-anchor="middle" font-size="8.5" font-weight="700" fill="#13866e">3 MB</text>
+      <rect x="1048" y="296" width="52" height="17" rx="8.5" fill="#e3f4ee"/><text x="1074" y="308" text-anchor="middle" font-size="8.5" font-weight="700" fill="#13866e">3 MB</text>
+    </g>
+  </g>
+
+  <path d="M48 319H572M628 319H1152" stroke="#edf1f5"/>
+  <path d="M216 327v29M393 327v29M796 327v29M973 327v29" stroke="#edf1f5"/>
+  <g>
+    <circle cx="59" cy="341" r="7" fill="#f8e9e6"/><path d="M56 338l6 6m0-6l-6 6" stroke="#c96d5d" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="72" y="339" class="metric-label">STORAGE</text><text x="72" y="352" class="metric-value" fill="#a9584d">2 TB each</text>
+    <circle cx="236" cy="341" r="7" fill="#f8e9e6"/><path d="M233 338l6 6m0-6l-6 6" stroke="#c96d5d" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="249" y="339" class="metric-label">REFRESH</text><text x="249" y="352" class="metric-value" fill="#a9584d">Hours</text>
+    <circle cx="413" cy="341" r="7" fill="#f8e9e6"/><path d="M410 338l6 6m0-6l-6 6" stroke="#c96d5d" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="426" y="339" class="metric-label">PERSONAL DATA</text><text x="426" y="352" class="metric-value" fill="#a9584d">Real PII</text>
+
+    <circle cx="639" cy="341" r="7" fill="#e3f4ee"/><path d="M635 341l3 3 5-6" fill="none" stroke="#168b73" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="652" y="339" class="metric-label">STORAGE</text><text x="652" y="352" class="metric-value" fill="#13866e">3 MB each</text>
+    <circle cx="816" cy="341" r="7" fill="#e3f4ee"/><path d="M812 341l3 3 5-6" fill="none" stroke="#168b73" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="829" y="339" class="metric-label">REFRESH</text><text x="829" y="352" class="metric-value" fill="#13866e">Seconds</text>
+    <circle cx="993" cy="341" r="7" fill="#e3f4ee"/><path d="M989 341l3 3 5-6" fill="none" stroke="#168b73" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1006" y="339" class="metric-label">PERSONAL DATA</text><text x="1006" y="352" class="metric-value" fill="#13866e">Masked</text>
+  </g>
+
+  <rect x="32" y="377" width="1136" height="22" rx="11" fill="#edf3f8"/>
+  <text x="600" y="392" text-anchor="middle" font-size="9" font-weight="650" fill="#667991">× / ✓ indicate trade-off / improvement · sizes and times are illustrative and depend on your data and environment</text>
+</svg>
