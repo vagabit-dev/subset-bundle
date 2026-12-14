@@ -1,0 +1,2 @@
+-P ubuntu-26.04=catthehacker/ubuntu:act-latest
+--container-architecture linux/amd64

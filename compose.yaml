@@ -15,6 +15,7 @@ services:
       - composer-cache:/tmp/composer-cache
     environment:
       COMPOSER_CACHE_DIR: /tmp/composer-cache
+      SYMFONY_REQUIRE: ${SYMFONY:-}
 
 volumes:
   composer-cache:

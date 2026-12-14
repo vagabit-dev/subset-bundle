@@ -7,4 +7,7 @@ RUN apk add --no-cache git oniguruma-dev sqlite-dev unzip \
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
+RUN composer global config allow-plugins.symfony/flex true \
+    && composer global require symfony/flex --no-interaction --no-progress
+
 WORKDIR /app
