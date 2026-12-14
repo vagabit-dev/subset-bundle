@@ -1,0 +1,5 @@
+# Composite message keys
+locale,messageKey
+# en,skipped
+en,from-csv
+it,"#tagged"

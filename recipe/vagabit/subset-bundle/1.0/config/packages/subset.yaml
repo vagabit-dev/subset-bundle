@@ -1,0 +1,79 @@
+vagabit_subset:
+    # Directory for dump files unless a dump overrides it.
+    output_dir: '%kernel.project_dir%/var/subsets'
+
+    # Optional global behavior settings. Uncomment to override defaults; owning is recommended for large graphs.
+    # options:
+    #     disable_foreign_keys: true
+    #     follow_many_to_many: owning # both preserves legacy traversal; none disables it.
+    #     max_records: 50000 # abort with per-table counts instead of truncating.
+    #     reset_sequences: false
+    #     transaction: false
+    #     dump_unmapped_columns: true # Include database columns not mapped by Doctrine.
+
+    # Optional global anonymization rules. Only listed fields are changed; fields without a strategy use default_strategy.
+    # A field rule of null explicitly writes NULL instead of using the default strategy.
+    # Set SUBSET_HMAC_SECRET to a secret value when using the hmac strategy.
+    # anonymization:
+    #     secret: '%env(SUBSET_HMAC_SECRET)%'
+    #     default_strategy:
+    #         strategy: fixed
+    #         value: '[redacted]'
+    #     entities:
+    #         App\Entity\User:
+    #             email: {} # Use the global default strategy for this field.
+    #             middleName: null # Write NULL instead of using the default strategy.
+    #             phone:
+    #                 strategy: hmac
+    #                 length: 20
+
+    # Add one or more named dumps to enable the command.
+    # Each dump needs an entities list containing at least one entity.
+    # dumps:
+    #     orders:
+    #         entity_manager: default
+    #         # Use output_file instead of output_dir to select one exact file.
+    #         # A dump cannot set both output_file and output_dir.
+    #         output_dir: '%kernel.project_dir%/var/subsets/orders'
+    #         options:
+    #             disable_foreign_keys: true
+    #             follow_many_to_many: owning
+    #             max_records: 50000
+    #             reset_sequences: false
+    #             transaction: false
+    #             dump_unmapped_columns: true
+    #         entities:
+    #             # Include every row of this entity as a seed.
+    #             - App\Entity\Country
+    #             # Select specific single-column identifiers.
+    #             - class: App\Entity\PurchaseOrder
+    #               ids: [42, 43]
+    #               # Include entities owning an association to the selected orders or their store's cash register.
+    #               referencing:
+    #                   - class: App\Entity\Payment
+    #                     referenced: store.cashRegister
+    #                     property: register
+    #                     follow_association: true # Defaults to false; also follow inverse and to-many associations.
+    #                   - class: App\Entity\OrderLine
+    #             # referenced and property are optional dot-separated association paths; the final property
+    #             # association must be owning and to-one or many-to-many.
+    #             # Read identifiers from a text, JSON, or CSV file.
+    #             - class: App\Entity\AuditRecord
+    #               ids_file: '%kernel.project_dir%/var/audit-ids.txt'
+    #             # Use an application selector service or no-argument class.
+    #             - class: App\Entity\PurchaseOrder
+    #               selector: App\Dump\RecentOrderSelector
+    #               selector_options:
+    #                   status: paid
+    #               limit: 25
+    #             # Filter with Doctrine repository criteria and limit the seeds.
+    #             - class: App\Entity\Customer
+    #               where:
+    #                   enabled: true
+    #               limit: 50
+    #             # where and limit only filter seed entities, not referencing entities.
+    #
+    #     reference_data:
+    #         output_file: '%kernel.project_dir%/var/subsets/reference.sql'
+    #         entities:
+    #             - App\Entity\Country

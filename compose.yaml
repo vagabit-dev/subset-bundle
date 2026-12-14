@@ -1,0 +1,22 @@
+name: vagabit-subset-${PHP_VERSION:-8.3}
+
+services:
+  php:
+    image: vagabit-subset-php:${PHP_VERSION:-8.3}
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.3}
+    working_dir: /app
+    volumes:
+      - .:/app
+      - vendor:/app/vendor
+      - composer-cache:/tmp/composer-cache
+    environment:
+      COMPOSER_CACHE_DIR: /tmp/composer-cache
+
+volumes:
+  composer-cache:
+  vendor:
+    name: vagabit-subset-vendor-${PHP_VERSION:-8.3}

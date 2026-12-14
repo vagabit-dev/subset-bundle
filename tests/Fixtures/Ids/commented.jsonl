@@ -1,0 +1,4 @@
+# Orders selected for the fixture
+{"id": 1001, "name": "first"}
+   # 1003 is excluded
+{"id": "ref#7", "name": "tagged"}

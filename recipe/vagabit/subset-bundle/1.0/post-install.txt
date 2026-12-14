@@ -1,0 +1,1 @@
+Edit config/packages/subset.yaml and add at least one named dump under `dumps` before running `bin/console vagabit:subset:dump`.

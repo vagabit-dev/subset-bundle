@@ -1,0 +1,42 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  phpunit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php-version: '8.1'
+            dependency-set: lowest
+          - php-version: '8.1'
+            dependency-set: stable
+          - php-version: '8.2'
+            dependency-set: stable
+          - php-version: '8.3'
+            dependency-set: stable
+          - php-version: '8.4'
+            dependency-set: stable
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: pdo_sqlite, mbstring
+          tools: composer:v2
+          coverage: none
+      - name: Install dependencies
+        run: |
+          if [ "${{ matrix.dependency-set }}" = "lowest" ]; then
+            composer update --prefer-lowest --prefer-stable
+          else
+            composer update
+          fi
+      - name: Run tests
+        run: composer test:strict

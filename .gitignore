@@ -1,0 +1,9 @@
+/vendor/
+/composer.lock
+/var/
+/phpunit.xml
+.phpunit.cache/
+.phpunit.result.
+.idea
+*.iml
+.junie

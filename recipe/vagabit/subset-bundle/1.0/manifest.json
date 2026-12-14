@@ -1,0 +1,8 @@
+{
+    "bundles": {
+        "Vagabit\\SubsetBundle\\VagabitSubsetBundle": ["all"]
+    },
+    "copy-from-recipe": {
+        "config/": "%CONFIG_DIR%/"
+    }
+}

@@ -1,0 +1,6 @@
+# Orders selected for the fixture
+[
+    1001,
+    # 1003 is excluded
+    "ref#7"
+]

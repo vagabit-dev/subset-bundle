@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Vagabit\SubsetBundle\Anonymization\Anonymizer;
+use Vagabit\SubsetBundle\Anonymization\FieldAnonymizerInterface;
+use Vagabit\SubsetBundle\Config\DumpProviderInterface;
+use Vagabit\SubsetBundle\Config\DumpRegistry;
+use Vagabit\SubsetBundle\Command\SubsetImportCommand;
+use Vagabit\SubsetBundle\Command\SubsetDumpCommand;
+use Vagabit\SubsetBundle\Dumper\GraphCollector;
+use Vagabit\SubsetBundle\Dumper\MappingAccessor;
+use Vagabit\SubsetBundle\Dumper\SubsetDumper;
+use Vagabit\SubsetBundle\Dumper\SubsetImporter;
+use Vagabit\SubsetBundle\Dumper\SchemaWriter;
+use Vagabit\SubsetBundle\Dumper\SqlWriter;
+use Vagabit\SubsetBundle\Selection\IdFileReader;
+use Vagabit\SubsetBundle\Selection\IdResolver;
+use Vagabit\SubsetBundle\Selection\IdSelectorInterface;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_locator;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
+
+return static function (ContainerConfigurator $container): void {
+    $services = $container->services()->defaults()->autowire()->autoconfigure();
+    $services->load('Vagabit\\SubsetBundle\\', '../src/')
+        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception}');
+
+    $services->set(MappingAccessor::class);
+    $services->set(IdFileReader::class);
+    $services->set(IdResolver::class)
+        ->arg('$selectorServices', tagged_locator(IdSelectorInterface::class));
+    $services->set(GraphCollector::class)
+        ->arg('$logger', service('logger')->ignoreOnInvalid());
+    $services->set(Anonymizer::class)
+        ->arg('$logger', service('logger')->ignoreOnInvalid())
+        ->arg('$customAnonymizers', tagged_locator(FieldAnonymizerInterface::class));
+    $services->set(SqlWriter::class);
+    $services->set(SchemaWriter::class);
+    $services->set(SubsetDumper::class)
+        ->arg('$globalOutputDirectory', '%vagabit_subset.output_dir%')
+        ->arg('$logger', service('logger')->ignoreOnInvalid())
+        ->arg('$globalAnonymization', '%vagabit_subset.anonymization%');
+    $services->set(DumpRegistry::class)
+        ->arg('$dumps', '%vagabit_subset.dumps%')
+        ->arg('$providers', tagged_iterator(DumpProviderInterface::class));
+    $services->set(SubsetDumpCommand::class)
+        ->tag('console.command');
+    $services->set(SubsetImporter::class);
+    $services->set(SubsetImportCommand::class)
+        ->tag('console.command');
+};
