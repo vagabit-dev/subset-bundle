@@ -1,8 +1,18 @@
 # Vagabit Subset Bundle
 
+Database subsetting is the process of extracting a smaller, representative slice of data from a large production database into a non-production environment. 
+
 Vagabit Subset Bundle exports selected Doctrine ORM records, recursively including the entities referenced by owning foreign-key associations. The records are emitted as SQL `INSERT` statements with referenced rows before dependent rows. Owning many-to-many relations also include their join-table rows.
 
-The SQL is intended for fixture creation and focused database analysis. By default it contains database records only; the command can optionally include the full mapped schema or just the schema for tables involved in the dump. Import it using the same database platform and an account with the required permissions.
+The SQL is intended for fixture creation, focused database analysis or customer data export. By default it contains database records only; the command can optionally include the full mapped schema or just the schema for tables involved in the dump. Import it using the same database platform and an account with the required permissions.
+
+Example use cases:
+
+ * Extract and anonymize a subset of entities (and related entities) to create meaningful fixtures for tests (automated, UAT etc.)
+ * GDPR, CCPA, and HIPAA Compliance: Minimizing the footprint of Personally Identifiable Information (PII) or Protected Health Information (PHI) across non-production environments to shrink the compliance scope.
+ * Safe Third-Party & Offshore Access: Providing external contractors, vendors, or support partners with realistic—but stripped-down and anonymized—datasets to troubleshoot issues without exposing the full customer base.
+ * Tenant Offboarding & Data Portability: Extracting all relational records belonging to a single enterprise customer when they leave a SaaS platform and request a portable export of their data.
+ * Selective Data Archiving: Moving historical records (such as closed accounts or transactions older than seven years) out of the primary transactional database into cold storage while preserving complete relational history.
 
 ## Requirements
 
