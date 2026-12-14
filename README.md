@@ -1,28 +1,21 @@
 # Vagabit Subset Bundle
 
 [![CI Test Suite](https://github.com/vagabit-dev/subset-bundle/actions/workflows/tests.yml/badge.svg)](https://github.com/vagabit-dev/subset-bundle/actions/workflows/tests.yml)
-[![Latest Stable Version](https://img.shields.io/packagist/v/vagabit/subset-bundle.svg?style=flat-square)](https://packagist.org/packages/vagabit/fos-js-routing-security-bundle)
+[![Latest Stable Version](https://img.shields.io/packagist/v/vagabit/subset-bundle.svg?style=flat-square)](https://packagist.org/packages/vagabit/subset-bundle)
 [![PHP Version](https://img.shields.io/packagist/dependency-v/vagabit/subset-bundle/php.svg?style=flat-square)](https://packagist.org/packages/vagabit/subset-bundle)
-[![Symfony Version](https://img.shields.io/packagist/dependency-v/vagabit/subset-bundle/symfony/framework-bundle.svg?style=flat-square&label=symfony&logo=symfony)](https://packagist.org/packages/vagabit/subset-bundle)
 [![License](https://img.shields.io/github/license/vagabit-dev/subset-bundle.svg?style=flat-square)](LICENSE)
 
 Database subsetting is the process of extracting a smaller, representative slice of data from a large production database into a non-production environment.
 
-<p align="center">
-  <img src="docs/images/subset-hero.svg" alt="A small connected subset selected from a much larger database and exported as subset.sql" width="100%">
-</p>
+![A small connected subset selected from a much larger database and exported as subset.sql](docs/images/subset-hero.svg)
 
 Vagabit Subset Bundle exports selected Doctrine ORM records, recursively including the entities referenced by owning foreign-key associations. The records are emitted as SQL `INSERT` statements with referenced rows before dependent rows. Owning many-to-many relations also include their join-table rows.
 
-<p align="center">
-  <img src="docs/images/why-subset.svg" alt="A full production database copy compared with a small anonymized subset for development, QA, and vendor access" width="100%">
-</p>
+![A full production database copy compared with a small anonymized subset for development, QA, and vendor access](docs/images/why-subset.svg)
 
 The SQL is intended for fixture creation, focused database analysis or customer data export. By default it contains database records only; the command can optionally include the full mapped schema or just the schema for tables involved in the dump. Import it using the same database platform and an account with the required permissions.
 
-<p align="center">
-  <img src="docs/images/subsetting.svg" alt="How the bundle selects seed records, follows owning references, applies anonymization, and exports dependency-ordered SQL" width="100%">
-</p>
+![How the bundle selects seed records, follows owning references, applies anonymization, and exports dependency-ordered SQL](docs/images/subsetting.svg)
 
 ## Example use cases:
 
