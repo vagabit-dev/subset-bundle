@@ -2,7 +2,7 @@
 
 [![CI Test Suite](https://github.com/vagabit-dev/subset-bundle/actions/workflows/tests.yml/badge.svg)](https://github.com/vagabit-dev/subset-bundle/actions/workflows/tests.yml)
 [![Latest Stable Version](https://img.shields.io/packagist/v/vagabit/subset-bundle.svg?style=flat-square)](https://packagist.org/packages/vagabit/fos-js-routing-security-bundle)
-[![PHP Version](https://img.shields.io/packagist/dependency-v/vagabit/subset-bundle/php.svg?style=flat-square)](https://packagist.org/packages/vagabit/fos-js-routing-security-bundle)
+[![PHP Version](https://img.shields.io/packagist/dependency-v/vagabit/subset-bundle/php.svg?style=flat-square)](https://packagist.org/packages/vagabit/subset-bundle)
 [![Symfony Version](https://img.shields.io/packagist/dependency-v/vagabit/subset-bundle/symfony/framework-bundle.svg?style=flat-square&label=symfony&logo=symfony)](https://packagist.org/packages/vagabit/subset-bundle)
 [![License](https://img.shields.io/github/license/vagabit-dev/subset-bundle.svg?style=flat-square)](LICENSE)
 
