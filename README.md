@@ -15,7 +15,15 @@ Vagabit Subset Bundle exports selected Doctrine ORM records, recursively includi
 
 The SQL is intended for fixture creation, focused database analysis or customer data export. By default it contains database records only; the command can optionally include the full mapped schema or just the schema for tables involved in the dump. Import it using the same database platform and an account with the required permissions.
 
-![How the bundle selects seed records, follows owning references, applies anonymization, and exports dependency-ordered SQL](docs/images/subsetting.svg)
+![How the bundle selects seed records, follows owning and configured incoming references, applies anonymization, and exports dependency-ordered SQL](docs/images/subsetting.svg)
+
+## Features
+
+- Select seed records with inline IDs, ID files, Doctrine criteria, or custom selectors, and control the scope with limits.
+- Recursively include related records through owning associations, with configurable many-to-many and incoming-reference traversal (configurable)
+- Export dependency-ordered SQL `INSERT` statements, optionally including the full mapped schema or only the schema for involved tables.
+- Anonymize configured fields with fixed, field-based, templated, HMAC, null, or custom strategies without changing source data.
+- Define dumps in YAML or PHP services, then list, export, and import them with Symfony console commands.
 
 ## Example use cases:
 
