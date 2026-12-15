@@ -12,6 +12,8 @@ final class DumpConfig
     public readonly array $entities;
     public readonly DumpOptions $options;
     public readonly AnonymizationConfig $anonymization;
+    /** @var list<string> */
+    public readonly array $formats;
 
     /** @param list<EntitySelection|string|array<string, mixed>> $entities */
     public function __construct(
@@ -22,6 +24,7 @@ final class DumpConfig
         public readonly ?string $outputFile = null,
         DumpOptions|array|null $options = null,
         AnonymizationConfig|array|null $anonymization = null,
+        string|array|null $format = null,
     ) {
         if ($name === '') {
             throw new \InvalidArgumentException('A dump name cannot be empty.');
@@ -35,6 +38,18 @@ final class DumpConfig
         if ($outputDirectory === '' || $outputFile === '') {
             throw new \InvalidArgumentException(sprintf('Dump "%s" has an empty output destination.', $name));
         }
+        if (is_string($format)) {
+            $format = [$format];
+        }
+        if ($format !== null && (!array_is_list($format) || $format === [])) {
+            throw new \InvalidArgumentException(sprintf('Dump "%s" export formats must be a non-empty list of non-empty strings.', $name));
+        }
+        foreach ($format ?? [] as $item) {
+            if (!is_string($item) || $item === '') {
+                throw new \InvalidArgumentException(sprintf('Dump "%s" export formats must be a non-empty list of non-empty strings.', $name));
+            }
+        }
+        $this->formats = $format ?? [];
 
         $this->entities = array_map(
             static fn (EntitySelection|string|array $entity): EntitySelection => $entity instanceof EntitySelection ? $entity : EntitySelection::fromConfig($entity),

@@ -2,6 +2,11 @@ vagabit_subset:
     # Directory for dump files unless a dump overrides it.
     output_dir: '%kernel.project_dir%/var/subsets'
 
+    # Export formats: sql (default), csv, or a list such as [sql, csv]. A dump may override this.
+    # format: [sql, csv]
+    # CSV text used for database NULL values (defaults to an empty field).
+    # csv_null_value: 'NULL'
+
     # Optional global behavior settings. Uncomment to override defaults; owning is recommended for large graphs.
     # options:
     #     disable_foreign_keys: true
@@ -32,6 +37,8 @@ vagabit_subset:
     # dumps:
     #     orders:
     #         entity_manager: default
+    #         # Export this dump as CSV instead of inheriting the global format.
+    #         # format: csv
     #         # Use output_file instead of output_dir to select one exact file.
     #         # A dump cannot set both output_file and output_dir.
     #         output_dir: '%kernel.project_dir%/var/subsets/orders'

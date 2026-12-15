@@ -128,6 +128,22 @@ final class DumpGraphTest extends TestCase
         ));
     }
 
+    public function testMaterializesResourceValuesOnceAndMarksThemBinary(): void
+    {
+        $stream = fopen('php://temp', 'r+');
+        self::assertIsResource($stream);
+        fwrite($stream, "\x00\xFF");
+        rewind($stream);
+
+        $graph = new DumpGraph();
+        $graph->add(new Record('binary', 'documents', ['payload' => $stream]));
+        fclose($stream);
+
+        $record = $graph->records()['binary'];
+        self::assertSame("\x00\xFF", $record->columns['payload']);
+        self::assertSame(['payload'], $record->binaryColumns);
+    }
+
     public function testReportsDependencyCyclesAndStillReturnsEveryRecordOnce(): void
     {
         $logger = $this->createMock(LoggerInterface::class);

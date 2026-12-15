@@ -9,6 +9,10 @@ use Doctrine\Persistence\ManagerRegistry;
 use Psr\Log\LoggerInterface;
 use Vagabit\SubsetBundle\Anonymization\AnonymizationConfig;
 use Vagabit\SubsetBundle\Config\DumpConfig;
+use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
+use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
+use Vagabit\SubsetBundle\Exporter\ExportContext;
+use Vagabit\SubsetBundle\Exporter\SqlDumpExporter;
 
 class SubsetDumper
 {
@@ -18,6 +22,8 @@ class SubsetDumper
 
     private readonly AnonymizationConfig $globalAnonymization;
     private readonly SchemaWriter $schemaWriter;
+    /** @var array<string, DumpExporterInterface> */
+    private readonly array $exporters;
 
     public function __construct(
         private readonly GraphCollector $graphCollector,
@@ -27,11 +33,26 @@ class SubsetDumper
         private readonly ?LoggerInterface $logger = null,
         AnonymizationConfig|array|null $globalAnonymization = null,
         ?SchemaWriter $schemaWriter = null,
+        ?iterable $exporters = null,
+        private readonly string|array $defaultFormat = 'sql',
     ) {
         $this->globalAnonymization = $globalAnonymization instanceof AnonymizationConfig
             ? $globalAnonymization
             : AnonymizationConfig::fromArray($globalAnonymization ?? []);
         $this->schemaWriter = $schemaWriter ?? new SchemaWriter();
+        $exporters ??= [new SqlDumpExporter($this->sqlWriter, $this->schemaWriter), new CsvDumpExporter()];
+        $registeredExporters = [];
+        foreach ($exporters as $exporter) {
+            $format = $exporter->getFormat();
+            if ($format === '') {
+                throw new \InvalidArgumentException('A dump exporter format cannot be empty.');
+            }
+            if (isset($registeredExporters[$format])) {
+                throw new \LogicException(sprintf('More than one dump exporter is registered for format "%s".', $format));
+            }
+            $registeredExporters[$format] = $exporter;
+        }
+        $this->exporters = $registeredExporters;
     }
 
     public function dump(
@@ -39,37 +60,34 @@ class SubsetDumper
         ?string $outputDirectory = null,
         ?DumpProgressListenerInterface $progress = null,
         ?string $schema = null,
+        string|array|null $format = null,
     ): DumpResult
     {
         if ($schema !== null && !in_array($schema, [self::SCHEMA_NONE, self::SCHEMA_FULL, self::SCHEMA_INVOLVED], true)) {
             throw new \InvalidArgumentException(sprintf('Unsupported schema mode "%s".', $schema));
         }
 
+        $formats = $this->resolveFormats($dump, $format);
+        if (count($formats) > 1 && $dump->outputFile !== null) {
+            throw new \InvalidArgumentException(sprintf('Dump "%s" cannot write multiple formats to a single configured output_file.', $dump->name));
+        }
         $manager = $this->managerRegistry->getManager($dump->entityManager);
         if (!$manager instanceof EntityManagerInterface) {
             throw new \RuntimeException(sprintf('Manager "%s" is not a Doctrine ORM entity manager.', $dump->entityManager));
         }
 
-        $this->logger?->debug('Starting SQL dump.', ['dump' => $dump->name, 'entity_manager' => $dump->entityManager]);
-        $graph = $this->graphCollector->collect($manager, $dump, $progress, $this->globalAnonymization->merge($dump->anonymization));
-        $file = $this->resolveOutputFile($dump, $outputDirectory);
-        $directory = dirname($file);
-        if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
-            throw new \RuntimeException(sprintf('Unable to create dump directory "%s".', $directory));
+        $this->logger?->debug('Starting subset dump.', ['dump' => $dump->name, 'entity_manager' => $dump->entityManager, 'formats' => $formats]);
+        $outputPaths = [];
+        $usedPaths = [];
+        foreach ($formats as $selectedFormat) {
+            $path = $this->resolveOutputFile($dump, $outputDirectory, $selectedFormat);
+            if (isset($usedPaths[$path])) {
+                throw new \InvalidArgumentException(sprintf('Multiple dump formats resolve to the same output path "%s".', $path));
+            }
+            $usedPaths[$path] = true;
+            $outputPaths[$selectedFormat] = $path;
         }
 
-        $schemaStatements = match ($schema ?? self::SCHEMA_NONE) {
-            self::SCHEMA_FULL => $this->schemaWriter->createStatements(
-                $manager,
-                includeUnmappedColumns: $dump->options->dumpUnmappedColumns,
-            ),
-            self::SCHEMA_INVOLVED => $this->schemaWriter->createStatements(
-                $manager,
-                $graph,
-                $dump->options->dumpUnmappedColumns,
-            ),
-            default => [],
-        };
         $connection = $manager->getConnection();
         $platform = $connection->getDatabasePlatform();
         $connectionParams = $connection->getParams();
@@ -97,29 +115,22 @@ class SubsetDumper
             'Driver' => $databaseParams['driver'] ?? null,
             'Platform' => $platformName,
         ];
-        // The dump is streamed to the file instead of being built as one string first, so memory does not grow with
-        // the size of the dump. Locking and truncation mirror the former file_put_contents($file, $sql, LOCK_EX).
-        $handle = @fopen($file, 'cb');
-        if ($handle === false) {
-            throw new \RuntimeException(sprintf('Unable to write SQL dump to "%s".', $file));
-        }
-        try {
-            if (!flock($handle, LOCK_EX) || !ftruncate($handle, 0)) {
-                throw new \RuntimeException(sprintf('Unable to write SQL dump to "%s".', $file));
-            }
-            try {
-                $this->sqlWriter->writeTo($handle, $graph, $platform, $dump->options, $schemaStatements, $metadata);
-            } catch (\RuntimeException $exception) {
-                throw new \RuntimeException(sprintf('Unable to write SQL dump to "%s".', $file), 0, $exception);
-            }
-            fflush($handle);
-            flock($handle, LOCK_UN);
-        } finally {
-            fclose($handle);
+        $contexts = [];
+        foreach ($formats as $selectedFormat) {
+            $context = new ExportContext($dump, $manager, $outputPaths[$selectedFormat], $schema ?? self::SCHEMA_NONE, $metadata);
+            $this->exporters[$selectedFormat]->validate($context);
+            $contexts[$selectedFormat] = $context;
         }
 
-        $result = new DumpResult($dump->name, $file, $graph->count(), $graph->warnings(), $this->countEntities($graph->records()));
-        $this->logger?->debug('SQL dump written.', ['dump' => $dump->name, 'file' => $file, 'record_count' => $result->recordCount]);
+        $graph = $this->graphCollector->collect($manager, $dump, $progress, $this->globalAnonymization->merge($dump->anonymization));
+        foreach ($formats as $selectedFormat) {
+            $this->exporters[$selectedFormat]->export($graph, $contexts[$selectedFormat]);
+        }
+
+        $firstFormat = $formats[0];
+        $file = $outputPaths[$firstFormat];
+        $result = new DumpResult($dump->name, $file, $graph->count(), $graph->warnings(), $this->countEntities($graph->records()), $firstFormat, $outputPaths);
+        $this->logger?->debug('Subset dump written.', ['dump' => $dump->name, 'outputs' => $outputPaths, 'record_count' => $result->recordCount]);
 
         return $result;
     }
@@ -170,10 +181,46 @@ class SubsetDumper
         return $counts;
     }
 
-    public function resolveOutputFile(DumpConfig $dump, ?string $outputDirectory = null): string
+    /** @return list<string> */
+    public function resolveFormats(DumpConfig $dump, string|array|null $format = null): array
     {
+        $selected = $format ?? ($dump->formats !== [] ? $dump->formats : $this->defaultFormat);
+        $formats = is_array($selected) ? $selected : [$selected];
+        foreach ($formats as $selectedFormat) {
+            if (!is_string($selectedFormat) || $selectedFormat === '') {
+                throw new \InvalidArgumentException(sprintf('Dump "%s" export formats must be non-empty strings.', $dump->name));
+            }
+        }
+        $formats = array_values(array_unique($formats));
+        if ($formats === []) {
+            throw new \InvalidArgumentException(sprintf('Dump "%s" must select at least one export format.', $dump->name));
+        }
+
+        foreach ($formats as $selectedFormat) {
+            if (!isset($this->exporters[$selectedFormat])) {
+                $availableFormats = array_keys($this->exporters);
+                sort($availableFormats);
+                throw new \InvalidArgumentException(sprintf(
+                    'Unknown dump format "%s". Available formats: %s.',
+                    $selectedFormat,
+                    $availableFormats === [] ? '(none)' : implode(', ', $availableFormats),
+                ));
+            }
+        }
+
+        return $formats;
+    }
+
+    public function resolveFormat(DumpConfig $dump, ?string $format = null): string
+    {
+        return $this->resolveFormats($dump, $format)[0];
+    }
+
+    public function resolveOutputFile(DumpConfig $dump, ?string $outputDirectory = null, ?string $format = null): string
+    {
+        $exporter = $this->exporters[$this->resolveFormat($dump, $format)];
         if ($outputDirectory !== null) {
-            return rtrim($outputDirectory, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$dump->name.'.sql';
+            return $exporter->getOutputPath($outputDirectory, $dump->name);
         }
         if ($dump->outputFile !== null) {
             return $dump->outputFile;
@@ -184,6 +231,6 @@ class SubsetDumper
             throw new \InvalidArgumentException(sprintf('No output directory or file configured for dump "%s".', $dump->name));
         }
 
-        return rtrim($directory, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$dump->name.'.sql';
+        return $exporter->getOutputPath($directory, $dump->name);
     }
 }

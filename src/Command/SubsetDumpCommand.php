@@ -14,7 +14,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Vagabit\SubsetBundle\Config\DumpRegistry;
 use Vagabit\SubsetBundle\Dumper\SubsetDumper;
 
-#[AsCommand(name: 'vagabit:subset:dump', description: 'Export configured Doctrine entity selections and their dependencies as SQL.')]
+#[AsCommand(name: 'vagabit:subset:dump', description: 'Export configured Doctrine entity selections and their dependencies.')]
 final class SubsetDumpCommand extends Command
 {
     public function __construct(
@@ -29,6 +29,7 @@ final class SubsetDumpCommand extends Command
         $this
             ->addArgument('dumps', InputArgument::IS_ARRAY | InputArgument::OPTIONAL, 'Dump names (omit to run all configured dumps).')
             ->addOption('output-dir', null, InputOption::VALUE_REQUIRED, 'Override the output directory for this invocation.')
+            ->addOption('format', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Override export formats (repeat the option or separate formats with commas).')
             ->addOption('list', null, InputOption::VALUE_NONE, 'List configured dumps without creating them.')
             ->addOption('check-cycles', null, InputOption::VALUE_NONE, 'Check the selected dumps for unresolvable non-nullable dependency cycles without writing any file.')
             ->addOption('schema', null, InputOption::VALUE_NONE, 'Include the schema for all mapped tables.')
@@ -75,15 +76,16 @@ final class SubsetDumpCommand extends Command
 
         try {
             $results = [];
+            $formats = $this->requestedFormats($input->getOption('format'));
             $schema = $input->getOption('schema')
                 ? SubsetDumper::SCHEMA_FULL
                 : ($input->getOption('involved-schema') ? SubsetDumper::SCHEMA_INVOLVED : null);
             foreach ($names as $name) {
                 $dump = $this->dumpRegistry->get((string) $name);
                 $io->text(sprintf('Creating dump "%s"...', $dump->name));
-                $result = $this->subsetDumper->dump($dump, $input->getOption('output-dir') ?: null, new ConsoleProgressListener($output), $schema);
+                $result = $this->subsetDumper->dump($dump, $input->getOption('output-dir') ?: null, new ConsoleProgressListener($output), $schema, $formats);
                 $results[] = $result;
-                $io->success(sprintf('Wrote %d records for "%s" to %s.', $result->recordCount, $result->dump, $result->file));
+                $io->success(sprintf('Wrote %d records for "%s" to %s.', $result->recordCount, $result->dump, $this->formatOutputs($result->outputs)));
                 foreach ($result->warnings as $warning) {
                     $io->warning($warning);
                 }
@@ -105,7 +107,7 @@ final class SubsetDumpCommand extends Command
                 $io->section('Summary');
                 $io->table(['Dump', 'Entity', 'Count'], $summaryRows);
                 foreach ($results as $result) {
-                    $io->text(sprintf('Dump "%s" written to %s.', $result->dump, $result->file));
+                    $io->text(sprintf('Dump "%s" written to %s.', $result->dump, $this->formatOutputs($result->outputs)));
                 }
             }
         } catch (\Throwable $exception) {
@@ -115,6 +117,38 @@ final class SubsetDumpCommand extends Command
         }
 
         return Command::SUCCESS;
+    }
+
+    /** @param list<string> $formats */
+    private function requestedFormats(array $formats): ?array
+    {
+        if ($formats === []) {
+            return null;
+        }
+
+        $selected = [];
+        foreach ($formats as $format) {
+            foreach (explode(',', $format) as $item) {
+                $item = trim($item);
+                if ($item === '') {
+                    throw new \InvalidArgumentException('The --format option must contain non-empty format names.');
+                }
+                $selected[] = $item;
+            }
+        }
+
+        return array_values(array_unique($selected));
+    }
+
+    /** @param array<string, string> $outputs */
+    private function formatOutputs(array $outputs): string
+    {
+        $formatted = [];
+        foreach ($outputs as $format => $path) {
+            $formatted[] = sprintf('%s: %s', $format, $path);
+        }
+
+        return implode(', ', $formatted);
     }
 
     /** @param list<string> $names */

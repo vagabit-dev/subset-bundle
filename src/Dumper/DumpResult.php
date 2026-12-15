@@ -6,13 +6,19 @@ namespace Vagabit\SubsetBundle\Dumper;
 
 final class DumpResult
 {
-    /** @param list<string> $warnings @param array<string, int> $entityCounts */
+    /** @var array<string, string> */
+    public readonly array $outputs;
+
+    /** @param list<string> $warnings @param array<string, int> $entityCounts @param array<string, string> $outputs */
     public function __construct(
         public readonly string $dump,
         public readonly string $file,
         public readonly int $recordCount,
         public readonly array $warnings = [],
         public readonly array $entityCounts = [],
+        public readonly string $format = 'sql',
+        array $outputs = [],
     ) {
+        $this->outputs = $outputs === [] ? [$format => $file] : $outputs;
     }
 }

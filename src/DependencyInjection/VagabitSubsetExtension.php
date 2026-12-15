@@ -11,6 +11,7 @@ use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Vagabit\SubsetBundle\Anonymization\FieldAnonymizerInterface;
 use Vagabit\SubsetBundle\Config\DumpProviderInterface;
+use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
 use Vagabit\SubsetBundle\Selection\IdSelectorInterface;
 
 final class VagabitSubsetExtension extends Extension
@@ -22,7 +23,10 @@ final class VagabitSubsetExtension extends Extension
         $container->registerForAutoconfiguration(DumpProviderInterface::class)->addTag(DumpProviderInterface::class);
         $container->registerForAutoconfiguration(IdSelectorInterface::class)->addTag(IdSelectorInterface::class);
         $container->registerForAutoconfiguration(FieldAnonymizerInterface::class)->addTag(FieldAnonymizerInterface::class);
+        $container->registerForAutoconfiguration(DumpExporterInterface::class)->addTag(DumpExporterInterface::class);
         $container->setParameter('vagabit_subset.output_dir', $config['output_dir']);
+        $container->setParameter('vagabit_subset.format', $config['format']);
+        $container->setParameter('vagabit_subset.csv_null_value', $config['csv_null_value']);
         $container->setParameter('vagabit_subset.anonymization', $container->getParameterBag()->resolveValue($config['anonymization']));
         $container->setParameter('vagabit_subset.dumps', $this->createDumps($config, $container));
 
@@ -55,6 +59,7 @@ final class VagabitSubsetExtension extends Extension
             unset($entity);
             $dumps[$name] = [
                 'entity_manager' => (string) ($dump['entity_manager'] ?? 'default'),
+                'format' => $dump['format'] ?? $config['format'],
                 'entities' => $entities,
                 'output_directory' => $outputDirectory === null ? null : $container->getParameterBag()->resolveValue($outputDirectory),
                 'output_file' => $outputFile === null ? null : $container->getParameterBag()->resolveValue($outputFile),

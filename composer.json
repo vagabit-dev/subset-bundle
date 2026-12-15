@@ -1,9 +1,9 @@
 {
     "name": "vagabit/subset-bundle",
-    "description": "Export a dependency-complete SQL fixture dump from selected Doctrine entities.",
-    "version": "1.0.0",
+    "description": "Export dependency-complete subset dumps from selected Doctrine entities.",
+    "version": "1.1.0",
     "type": "symfony-bundle",
-    "keywords": ["doctrine", "symfony", "subset", "database-subsetting", "fixtures", "sql-dump", "anonymization"],
+    "keywords": ["doctrine", "symfony", "subset", "database-subsetting", "fixtures", "sql-dump", "csv-export", "anonymization"],
     "license": "MIT",
     "require": {
         "php": ">=8.1",

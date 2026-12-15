@@ -9,11 +9,11 @@ Database subsetting is the process of extracting a smaller, representative slice
 
 ![A small connected subset selected from a much larger database and exported as subset.sql](docs/images/subset-hero.svg)
 
-Vagabit Subset Bundle exports selected Doctrine ORM records, recursively including the entities referenced by owning foreign-key associations. The records are emitted as SQL `INSERT` statements with referenced rows before dependent rows. Owning many-to-many relations also include their join-table rows.
+Vagabit Subset Bundle exports selected Doctrine ORM records, recursively including the entities referenced by owning foreign-key associations. The default SQL format emits `INSERT` statements with referenced rows before dependent rows; the CSV format writes one file per table. Select multiple formats in one run to reuse the same collected subset graph. Owning many-to-many relations also include their join-table rows.
 
 ![A full production database copy compared with a small anonymized subset for development, QA, and vendor access](docs/images/why-subset.svg)
 
-The SQL is intended for fixture creation, focused database analysis or customer data export. By default it contains database records only; the command can optionally include the full mapped schema or just the schema for tables involved in the dump. Import it using the same database platform and an account with the required permissions.
+The SQL format is intended for fixture creation, focused database analysis or customer data export. By default it contains database records only; the command can optionally include the full mapped schema or just the schema for tables involved in the dump. Import SQL exports using the same database platform and an account with the required permissions. CSV exports are useful for analysis and portability; they do not include schema and cannot be imported by the bundle.
 
 ![How the bundle selects seed records, follows owning references, applies anonymization, and exports dependency-ordered SQL](docs/images/subsetting.svg)
 

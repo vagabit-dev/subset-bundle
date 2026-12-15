@@ -81,7 +81,7 @@ final class Anonymizer
                 ? null
                 : $this->toDatabaseValue($value, $fieldMapping, $entityManager, $platform);
             // The context array is only built when a logger is injected.
-            $this->logger?->debug('Anonymized SQL dump field.', [
+            $this->logger?->debug('Anonymized subset dump field.', [
                 'entity_class' => $className,
                 'field' => $field,
                 'strategy' => $rule->strategy,

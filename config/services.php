@@ -15,6 +15,9 @@ use Vagabit\SubsetBundle\Dumper\SubsetDumper;
 use Vagabit\SubsetBundle\Dumper\SubsetImporter;
 use Vagabit\SubsetBundle\Dumper\SchemaWriter;
 use Vagabit\SubsetBundle\Dumper\SqlWriter;
+use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
+use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
+use Vagabit\SubsetBundle\Exporter\SqlDumpExporter;
 use Vagabit\SubsetBundle\Selection\IdFileReader;
 use Vagabit\SubsetBundle\Selection\IdResolver;
 use Vagabit\SubsetBundle\Selection\IdSelectorInterface;
@@ -25,7 +28,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 return static function (ContainerConfigurator $container): void {
     $services = $container->services()->defaults()->autowire()->autoconfigure();
     $services->load('Vagabit\\SubsetBundle\\', '../src/')
-        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception}');
+        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception,Exporter/DumpExporterInterface.php,Exporter/ExportContext.php}');
 
     $services->set(MappingAccessor::class);
     $services->set(IdFileReader::class);
@@ -38,10 +41,15 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$customAnonymizers', tagged_locator(FieldAnonymizerInterface::class));
     $services->set(SqlWriter::class);
     $services->set(SchemaWriter::class);
+    $services->set(SqlDumpExporter::class);
+    $services->set(CsvDumpExporter::class)
+        ->arg('$nullValue', '%vagabit_subset.csv_null_value%');
     $services->set(SubsetDumper::class)
         ->arg('$globalOutputDirectory', '%vagabit_subset.output_dir%')
         ->arg('$logger', service('logger')->ignoreOnInvalid())
-        ->arg('$globalAnonymization', '%vagabit_subset.anonymization%');
+        ->arg('$globalAnonymization', '%vagabit_subset.anonymization%')
+        ->arg('$exporters', tagged_iterator(DumpExporterInterface::class))
+        ->arg('$defaultFormat', '%vagabit_subset.format%');
     $services->set(DumpRegistry::class)
         ->arg('$dumps', '%vagabit_subset.dumps%')
         ->arg('$providers', tagged_iterator(DumpProviderInterface::class));

@@ -16,6 +16,14 @@ final class Configuration implements ConfigurationInterface
         $root
             ->children()
                 ->scalarNode('output_dir')->defaultNull()->cannotBeEmpty()->end()
+                ->variableNode('format')
+                    ->defaultValue(['sql'])
+                    ->validate()
+                        ->ifTrue(static fn (mixed $value): bool => !self::isValidFormats($value))
+                        ->thenInvalid('The format option must be a non-empty format name or a non-empty list of format names.')
+                    ->end()
+                ->end()
+                ->scalarNode('csv_null_value')->defaultValue('')->end()
                 ->arrayNode('options')
                     ->addDefaultsIfNotSet()
                     ->children()
@@ -51,6 +59,13 @@ final class Configuration implements ConfigurationInterface
                         ->end()
                         ->children()
                             ->scalarNode('entity_manager')->defaultValue('default')->end()
+                            ->variableNode('format')
+                                ->defaultNull()
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $value): bool => $value !== null && !self::isValidFormats($value))
+                                    ->thenInvalid('The dump format must be a non-empty format name or a non-empty list of format names.')
+                                ->end()
+                            ->end()
                             ->scalarNode('output_dir')->defaultNull()->cannotBeEmpty()->end()
                             ->scalarNode('output_file')->defaultNull()->cannotBeEmpty()->end()
                             ->arrayNode('options')
@@ -122,5 +137,23 @@ final class Configuration implements ConfigurationInterface
             ->end();
 
         return $treeBuilder;
+    }
+
+    private static function isValidFormats(mixed $formats): bool
+    {
+        if (is_string($formats)) {
+            return $formats !== '';
+        }
+        if (!is_array($formats) || !array_is_list($formats) || $formats === []) {
+            return false;
+        }
+
+        foreach ($formats as $format) {
+            if (!is_string($format) || $format === '') {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

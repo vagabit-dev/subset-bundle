@@ -26,6 +26,7 @@ final class DumpRegistry
                 $dump['output_file'] ?? null,
                 $dump['options'] ?? null,
                 $dump['anonymization'] ?? null,
+                $dump['format'] ?? null,
             ));
         }
 

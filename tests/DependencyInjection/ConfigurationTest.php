@@ -124,7 +124,43 @@ final class ConfigurationTest extends TestCase
 
         self::assertSame('/tmp/dumps', $container->getParameter('vagabit_subset.output_dir'));
         self::assertSame('/tmp/dumps', $container->getParameter('vagabit_subset.dumps')['sample']['output_directory']);
+        self::assertSame(['sql'], $container->getParameter('vagabit_subset.format'));
+        self::assertSame(['sql'], $container->getParameter('vagabit_subset.dumps')['sample']['format']);
         self::assertTrue($container->hasDefinition(\Vagabit\SubsetBundle\Command\SubsetDumpCommand::class));
+    }
+
+    public function testSupportsGlobalAndPerDumpExportFormats(): void
+    {
+        $input = [[
+            'format' => ['csv', 'sql'],
+            'csv_null_value' => 'NULL',
+            'dumps' => [
+                'default_format' => ['entities' => ['App\\Entity\\Order']],
+                'sql_format' => ['format' => ['sql', 'csv'], 'entities' => ['App\\Entity\\Order']],
+            ],
+        ]];
+        $config = (new Processor())->processConfiguration(new Configuration(), $input);
+
+        self::assertSame(['csv', 'sql'], $config['format']);
+        self::assertNull($config['dumps']['default_format']['format']);
+        self::assertSame(['sql', 'csv'], $config['dumps']['sql_format']['format']);
+
+        $container = new ContainerBuilder();
+        (new VagabitSubsetExtension())->load($input, $container);
+
+        self::assertSame(['csv', 'sql'], $container->getParameter('vagabit_subset.format'));
+        self::assertSame('NULL', $container->getParameter('vagabit_subset.csv_null_value'));
+        self::assertSame(['csv', 'sql'], $container->getParameter('vagabit_subset.dumps')['default_format']['format']);
+        self::assertSame(['sql', 'csv'], $container->getParameter('vagabit_subset.dumps')['sql_format']['format']);
+
+        $scalarConfig = (new Processor())->processConfiguration(new Configuration(), [[
+            'format' => 'csv',
+            'dumps' => [
+                'scalar' => ['format' => 'sql', 'entities' => ['App\\Entity\\Order']],
+            ],
+        ]]);
+        self::assertSame('csv', $scalarConfig['format']);
+        self::assertSame('sql', $scalarConfig['dumps']['scalar']['format']);
     }
 
     public function testSupportsCompositeIdentifierSelections(): void

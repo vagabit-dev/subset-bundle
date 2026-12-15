@@ -94,6 +94,52 @@ final class SubsetDumpCommandTest extends TestCase
         self::assertSame(0, $tester->execute(['dumps' => ['only'], '--involved-schema' => true]));
     }
 
+    public function testFormatOptionPassesSelectedFormat(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp'),
+        ]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->with(
+                self::isInstanceOf(DumpConfig::class),
+                null,
+                self::isInstanceOf(DumpProgressListenerInterface::class),
+                null,
+                ['csv'],
+            )
+            ->willReturn(new DumpResult('only', '/tmp/only', 1, format: 'csv'));
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+        self::assertSame(0, $tester->execute(['dumps' => ['only'], '--format' => ['csv']]));
+    }
+
+    public function testFormatOptionAcceptsRepeatedAndCommaSeparatedValues(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp'),
+        ]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->with(
+                self::isInstanceOf(DumpConfig::class),
+                null,
+                self::isInstanceOf(DumpProgressListenerInterface::class),
+                null,
+                ['sql', 'csv'],
+            )
+            ->willReturn(new DumpResult('only', '/tmp/only.sql', 1, outputs: [
+                'sql' => '/tmp/only.sql',
+                'csv' => '/tmp/only',
+            ]));
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+        self::assertSame(0, $tester->execute(['dumps' => ['only'], '--format' => ['sql,csv', 'csv']]));
+        self::assertStringContainsString('csv: /tmp/only', $tester->getDisplay());
+    }
+
     public function testSchemaOptionsCannotBeUsedTogether(): void
     {
         $registry = new DumpRegistry([

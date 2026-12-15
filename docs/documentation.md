@@ -3,6 +3,7 @@
 - [YAML configuration](#yaml-configuration)
 - [Anonymization](#anonymization)
 - [Code-based dumps](#code-based-dumps)
+- [Export formats](#export-formats)
 - [Commands](#commands)
 - [Checking for dependency cycles](#checking-for-dependency-cycles)
 - [Behavior and limitations](#behavior-and-limitations)
@@ -197,6 +198,129 @@ final class FixtureDumps implements DumpProviderInterface
 
 Code-based `DumpConfig` values accept `DumpOptions` or an options array. Global YAML output settings are available to YAML-defined dumps; a code-defined dump should supply its own `outputDirectory` or `outputFile` unless the bundle's global output directory is otherwise supplied through service configuration.
 
+## Export formats
+
+The default format is `sql`. Set `format` globally or on an individual dump to select one or several registered formats; a per-dump value overrides the global value. The built-in formats are `sql` and `csv`. The command-line `--format` option overrides both for that invocation and may be repeated or given a comma-separated list:
+
+```yaml
+vagabit_subset:
+    format: [sql, csv]
+    csv_null_value: '' # CSV representation of a database NULL; defaults to an empty field.
+    dumps:
+        reports:
+            format: csv
+            entities:
+                - App\Entity\PurchaseOrder
+```
+
+```bash
+bin/console vagabit:subset:dump reports --format=csv
+bin/console vagabit:subset:dump reports --format=sql,csv
+bin/console vagabit:subset:dump reports --format=sql --format=csv
+```
+
+SQL writes `<output-dir>/<dump>.sql` and supports optional schema output. CSV writes a directory `<output-dir>/<dump>/` containing one `<table>.csv` per table represented in the graph, including join tables and tables used by joined inheritance. Each file has a header row containing the union of that table's columns and records in dependency order. Table names are sanitized for file names, with numeric suffixes added if sanitized names collide. A configured `output_file` is used as the exact destination path when one format is selected; it cannot be used when multiple formats are selected. With multiple formats, each exporter resolves its own path beneath the configured output directory. The graph is collected once and shared across all selected exporters; `DumpResult::outputs` maps each format to its output path, while `file` and `format` continue to identify the first output.
+
+CSV fields follow RFC 4180 quoting. Booleans are written as `1` / `0`, and binary strings and stream values are hexadecimal. `csv_null_value` controls the text written for SQL `NULL` (default `''`); CSV has no distinct standard representation for NULL and an empty string, so select a sentinel such as `NULL` if that distinction matters. Existing files in a CSV output directory that are not part of a later export are not deleted. CSV schema output is unsupported, and the bundle importer supports SQL only.
+
+### Implementing a custom exporter
+
+Implement `Vagabit\SubsetBundle\Exporter\DumpExporterInterface` and register the implementation as a Symfony service. Bundle service autoconfiguration tags implementations automatically; manual service registration can use the `Vagabit\SubsetBundle\Exporter\DumpExporterInterface` tag. The `getFormat()` value is the format name used by configuration and `--format`; it must be unique among registered exporters. `getOutputPath($directory, $dumpName)` determines the default destination under an output directory. Implement `validate(ExportContext $context)` for checks that must pass before any selected exporter writes; the dumper validates all exporters before collecting the graph.
+
+`DumpExporterInterface` emphasizes that the graph has already been collected and the implementation is responsible for serializing it. Other reasonable names include `SubsetExporterInterface` or `DumpFormatInterface`.
+
+The export method receives the collected `DumpGraph` and an `ExportContext` with the `DumpConfig`, ORM `EntityManagerInterface`, resolved output path, schema mode (`none`, `full`, or `involved`), and database metadata. `DumpGraph::orderedRecords()` provides dependency order; use `DumpGraph::records()` for the original row values when deferred cycle updates are relevant, since ordered records can contain temporary NULL values for SQL cycle breaking. Resource-backed column values are materialized as strings when added to the graph, so all exporters see the same value. Formats other than SQL should reject unsupported schema modes, and the built-in importer will not import them.
+
+For common data formats, extend one of the base classes instead of implementing the full graph traversal:
+
+- `AbstractTableDumpExporter` groups rows by table and supplies a `TableInfo` with the ordered column union, binary-column information, and row count. Override `begin`, `beginTable`, `writeRow`, `endTable`, and `end` as needed. This is the model used by the built-in CSV exporter.
+- `AbstractRowDumpExporter` calls `writeRow(Record $record, array $values)` for each record in dependency order. Values are complete by default; override `deferCycleColumns()` to receive the temporary NULL values used for cycle breaking and implement `writeDeferredUpdate()` to serialize the deferred values after all rows.
+
+#### Interface method reference
+
+`DumpExporterInterface` has four required methods:
+
+- `getFormat(): string` — Return a stable, non-empty format name, preferably lowercase. This name is the key used in dump configuration, `--format`, and `DumpResult::outputs`; it must be unique among registered exporters.
+- `getOutputPath(string $directory, string $dumpName): string` — Return the complete default file or directory path for the format. This method should only calculate the path and perform no filesystem I/O. A configured `output_file` takes precedence for a single-format dump; multi-format dumps use each exporter's resolved path.
+- `validate(ExportContext $context): void` — Check whether the dump options, schema mode, and destination are supported. The dumper calls this for every selected exporter before collecting the graph or writing any output. Throw an exception to reject the request; do not create directories or files. The abstract bases also invoke their final validation method at export start, so validation overrides must be repeatable and side-effect free.
+- `export(DumpGraph $graph, ExportContext $context): void` — Serialize the already-collected graph to `context->outputPath`; do not collect entities again. Release opened resources when writing fails. Exporters run in selected-format order, and a failure does not roll back outputs already written by earlier exporters.
+
+`ExportContext` is immutable for one export. Its `dump` and `entityManager` identify the configured source, `outputPath` is the resolved destination for this format, `schemaMode` is `none`, `full`, or `involved`, and `metadata` contains available dump/database values. `DumpGraph::orderedRecords()` provides dependency order and can contain temporary nulls for cycle-breaking columns; `records()` contains the original values and `deferredUpdates()` provides values needed for a later update.
+
+#### Table-by-table base class
+
+The final `validate()` checks that schema output is disabled, then calls the optional `validateDestination(ExportContext $context): void` hook. The final `export()` treats `outputPath` as a directory, creates it, and drives the following hooks in order:
+
+- `begin(ExportContext $context): void` — Optional; called once before table grouping and writing. Initialize output-level state or resources here. If it succeeds, `end()` is guaranteed in a `finally` block.
+- `beginTable(TableInfo $table, ExportContext $context): void` — Optional; called before writing each table's rows. Open a table-specific destination or emit its header. If it succeeds, `endTable()` is guaranteed in a `finally` block.
+- `writeRow(array $row, Record $record, TableInfo $table): void` — Required; serialize one original record. `$row` has every key in `$table->columns`, in first-seen order, with `null` for columns absent from this record. It contains original values, not the temporary cycle-breaking values from `orderedRecords()`.
+- `endTable(TableInfo $table): void` — Optional; called after a table's rows, including when row writing throws. Release table-level resources. It is not called if `beginTable()` itself throws.
+- `end(ExportContext $context): void` — Optional; called after table processing, including when a table or row fails, as long as `begin()` completed successfully. Flush and release export-level resources.
+
+`TableInfo` provides the logical `name`, the ordered union of `columns`, the `binaryColumns` marked by any record, and `recordCount`. Its `isBinary(string $column): bool` helper checks the binary-column list. The base also provides `ensureDirectory(string $directory, string $errorMessage): void`, `openFile(string $file, string $errorMessage)`, and `closeFile($handle): void`; `openFile()` creates/truncates a locked writable stream, which must be released with `closeFile()`.
+
+#### Row-by-row base class
+
+The final `validate()` checks that schema output is disabled, then calls the optional `validateDestination(ExportContext $context): void` hook. The final `export()` treats `outputPath` as a file, creates its parent directory, and drives these hooks:
+
+- `begin(ExportContext $context): void` — Optional; called once before the first row. Initialize or open output resources. If it succeeds, `end()` is guaranteed in a `finally` block.
+- `writeRow(Record $record, array $values): void` — Required; serialize one record in dependency order. By default, `$values` contains the original complete values.
+- `deferCycleColumns(): bool` — Optional; defaults to `false`. Return `true` only if the format can write cycle-breaking columns later; row values may then contain temporary nulls for those columns.
+- `writeDeferredUpdate(DeferredUpdate $update): void` — Optional unless `deferCycleColumns()` returns `true`. Called after every row for each deferred update; the update contains the original record and the original column values to restore. The base implementation throws `LogicException`, so opting in requires an override.
+- `end(ExportContext $context): void` — Optional; called after rows and deferred updates, even if they fail, as long as `begin()` completed successfully. Flush and release resources.
+
+This base provides `ensureDirectory(string $directory, string $errorMessage): void` for creating a directory and its parents. Neither base calls its cleanup hook if the corresponding `begin()` hook throws; make each begin hook clean up any partially acquired resources before throwing.
+
+For example, a simple newline-delimited JSON exporter can use the row-by-row base class:
+
+```php
+use Vagabit\SubsetBundle\Dumper\Record;
+use Vagabit\SubsetBundle\Exporter\AbstractRowDumpExporter;
+use Vagabit\SubsetBundle\Exporter\ExportContext;
+
+final class NdjsonDumpExporter extends AbstractRowDumpExporter
+{
+    /** @var resource|null */
+    private $handle = null;
+
+    public function getFormat(): string
+    {
+        return 'ndjson';
+    }
+
+    public function getOutputPath(string $directory, string $dumpName): string
+    {
+        return rtrim($directory, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$dumpName.'.ndjson';
+    }
+
+    protected function begin(ExportContext $context): void
+    {
+        $this->handle = fopen($context->outputPath, 'wb');
+        if ($this->handle === false) {
+            throw new \RuntimeException(sprintf('Unable to write NDJSON dump to "%s".', $context->outputPath));
+        }
+    }
+
+    protected function writeRow(Record $record, array $values): void
+    {
+        $line = json_encode(['table' => $record->table, 'values' => $values], JSON_THROW_ON_ERROR);
+        if (fwrite($this->handle, $line."\n") === false) {
+            throw new \RuntimeException('Unable to write an NDJSON row.');
+        }
+    }
+
+    protected function end(ExportContext $context): void
+    {
+        if (is_resource($this->handle)) {
+            fclose($this->handle);
+        }
+        $this->handle = null;
+    }
+}
+```
+
+The graph is shared, but output writes happen in selected-format order. If an exporter fails while writing, files already written by earlier exporters are left in place; use temporary paths and a publish/rename strategy in a custom exporter if atomic publication is required.
+
 ## Commands
 
 Run all configured dumps:
@@ -212,11 +336,13 @@ bin/console vagabit:subset:dump orders reference_data
 bin/console vagabit:subset:dump orders --output-dir=/tmp/order-dump
 bin/console vagabit:subset:dump orders --schema
 bin/console vagabit:subset:dump orders --involved-schema
+bin/console vagabit:subset:dump orders --format=csv
+bin/console vagabit:subset:dump orders --format=sql,csv
 bin/console vagabit:subset:dump --list
 bin/console vagabit:subset:dump orders --quiet
 ```
 
-The override writes one `<dump>.sql` file per selected dump. The command displays status messages and a seed-entity progress bar; `-q` / `--quiet` suppresses all command output. An unknown dump is an error and returns a non-zero command status.
+The output-directory override writes a format-specific destination for each selected dump (`<dump>.sql` for SQL and a `<dump>/` directory for CSV). The command displays every output path and a seed-entity progress bar; `-q` / `--quiet` suppresses all command output. An unknown dump or format is an error and returns a non-zero command status.
 
 Import a configured dump by name with `vagabit:subset:import`. By default the command disables foreign-key checks for the duration of the import and restores them afterward; pass `--no-disable-foreign-keys` to keep checks enabled. The command asks for confirmation interactively; use `--force` to skip it, and `--input-dir` to load `<dump>.sql` from another directory. The file is read and executed in chunks. Unless the dump contains its own transaction statements (`transaction: true`), consecutive data statements are wrapped in a single transaction, and that transaction is rolled back if one of its statements fails.
 

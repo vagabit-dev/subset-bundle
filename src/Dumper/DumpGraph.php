@@ -49,6 +49,7 @@ final class DumpGraph
 
     public function add(Record $record): void
     {
+        $record = $this->materializeBinaryValues($record);
         $key = $record->key;
 
         if (isset($this->records[$key])) {
@@ -86,6 +87,36 @@ final class DumpGraph
             $this->records[$key] = $this->withDependencies($this->records[$key], $dependencies);
         }
         $this->invalidateOrdering();
+    }
+
+    private function materializeBinaryValues(Record $record): Record
+    {
+        $columns = $record->columns;
+        $binaryColumns = array_fill_keys($record->binaryColumns, true);
+        foreach ($columns as $column => $value) {
+            if (!is_resource($value)) {
+                continue;
+            }
+
+            $contents = stream_get_contents($value);
+            if ($contents === false) {
+                throw new \RuntimeException(sprintf('Unable to read binary value for column "%s".', $column));
+            }
+            $columns[$column] = $contents;
+            $binaryColumns[(string) $column] = true;
+        }
+
+        return new Record(
+            $record->key,
+            $record->table,
+            $columns,
+            $record->dependencies,
+            $record->identifierColumns,
+            $record->autoIncrement,
+            array_map('strval', array_keys($binaryColumns)),
+            $record->sqlTableName,
+            $record->sqlColumnNames,
+        );
     }
 
     /** @param list<string> $columns */

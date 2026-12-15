@@ -25,12 +25,17 @@ class SubsetImporter
 
     public function import(DumpConfig $dump, ?string $inputDirectory = null, bool $disableForeignKeys = true): ImportResult
     {
+        $formats = $this->subsetDumper->resolveFormats($dump);
+        if (!in_array('sql', $formats, true)) {
+            throw new \InvalidArgumentException(sprintf('Cannot import dump "%s" in "%s" format; only SQL dumps can be imported.', $dump->name, implode(', ', $formats)));
+        }
+
         $manager = $this->managerRegistry->getManager($dump->entityManager);
         if (!$manager instanceof EntityManagerInterface) {
             throw new \RuntimeException(sprintf('Manager "%s" is not a Doctrine ORM entity manager.', $dump->entityManager));
         }
 
-        $file = $this->subsetDumper->resolveOutputFile($dump, $inputDirectory);
+        $file = $this->subsetDumper->resolveOutputFile($dump, $inputDirectory, 'sql');
         if (!is_file($file) || !is_readable($file)) {
             throw new \RuntimeException(sprintf('SQL dump file "%s" does not exist or is not readable.', $file));
         }

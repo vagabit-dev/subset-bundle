@@ -59,13 +59,22 @@ final class SubsetImporterTest extends TestCase
     {
         $this->writeDump();
 
-        $result = $this->createImporter()->import($this->dumpConfig(), $this->inputDirectory);
+        $result = $this->createImporter()->import($this->dumpConfig(['csv', 'sql']), $this->inputDirectory);
         $connection = $this->entityManager->getConnection();
 
         self::assertSame(2, $result->statementCount);
         self::assertSame('Example; -- country', $connection->fetchOne('SELECT name FROM countries WHERE id = 20'));
         self::assertSame("Main; street\n-- still part of the value", $connection->fetchOne('SELECT street FROM addresses WHERE id = 10'));
         self::assertSame(1, (int) $connection->fetchOne('PRAGMA foreign_keys'));
+    }
+
+    public function testRejectsNonSqlDumpFormatClearly(): void
+    {
+        $dump = new DumpConfig('csv-dump', entities: [Country::class], format: 'csv');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Cannot import dump "csv-dump" in "csv" format; only SQL dumps can be imported.');
+        $this->createImporter()->import($dump, $this->inputDirectory);
     }
 
     public function testImportWithForeignKeysEnabledFailsForOutOfOrderRows(): void
@@ -248,9 +257,10 @@ SQL;
         return new SubsetImporter($registry, $subsetDumper, new SqlWriter());
     }
 
-    private function dumpConfig(): DumpConfig
+    /** @param string|list<string>|null $format */
+    private function dumpConfig(string|array|null $format = null): DumpConfig
     {
-        return new DumpConfig('orders', entities: [Country::class], outputDirectory: '/unused');
+        return new DumpConfig('orders', entities: [Country::class], outputDirectory: '/unused', format: $format);
     }
 
     private function createEntityManager(): EntityManager
