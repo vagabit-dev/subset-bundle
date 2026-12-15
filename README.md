@@ -21,7 +21,8 @@ The SQL format is intended for fixture creation, focused database analysis or cu
 
 - Select seed records with inline IDs, ID files, Doctrine criteria, or custom selectors, and control the scope with limits.
 - Recursively include related records through owning associations, with configurable many-to-many and incoming-reference traversal (configurable)
-- Export dependency-ordered SQL `INSERT` statements, optionally including the full mapped schema or only the schema for involved tables.
+- Export dependency-ordered SQL `INSERT` statements or one CSV file per table, combine formats in a single run using the same collected subset graph, and add formats with custom exporters.
+- Include the full mapped schema or only the schema for tables involved in a SQL export.
 - Anonymize configured fields with fixed, field-based, templated, HMAC, null, or custom strategies without changing source data.
 - Define dumps in YAML or PHP services, then list, export, and import them with Symfony console commands.
 
