@@ -15,7 +15,7 @@ Vagabit Subset Bundle exports selected Doctrine ORM records, recursively includi
 
 The SQL format is intended for fixture creation, focused database analysis or customer data export. By default it contains database records only; the command can optionally include the full mapped schema or just the schema for tables involved in the dump. Import SQL exports using the same database platform and an account with the required permissions. CSV exports are useful for analysis and portability; they do not include schema and cannot be imported by the bundle.
 
-![How the bundle selects seed records, follows owning and configured incoming references, applies anonymization, and exports dependency-ordered SQL](docs/images/subsetting.svg)
+![How the bundle selects seed records, follows owning and configured incoming references, applies anonymization, and exports SQL, CSV, or custom formats from one collected subset](docs/images/subsetting.svg)
 
 ## Features
 

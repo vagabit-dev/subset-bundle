@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="590" viewBox="0 0 1200 590" role="img" aria-labelledby="title description">
   <title id="title">Database subsetting with Vagabit Subset Bundle</title>
-  <desc id="description">A selected PurchaseOrder seed follows owning references and can also include configured referencing entities such as OrderLine rows; results are optionally anonymized and exported as dependency-ordered SQL inserts.</desc>
+  <desc id="description">A selected PurchaseOrder seed follows owning references and can also include configured referencing entities such as OrderLine rows; results are optionally anonymized and exported in one run as dependency-ordered SQL inserts, one CSV file per table, or custom formats.</desc>
   <defs>
     <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#f5f8ff"/>
@@ -99,8 +99,8 @@
 
   <circle cx="425" cy="353" r="11" fill="#e9f7f3" stroke="#c6e8df"/>
   <text x="425" y="357" text-anchor="middle" font-size="10" font-weight="700" fill="#13866e">4</text>
-  <text x="449" y="350" font-size="13" font-weight="700" fill="#243b5a">Order by dependencies</text>
-  <text x="449" y="367" font-size="10" class="muted">Referenced rows before dependent rows</text>
+  <text x="449" y="350" font-size="13" font-weight="700" fill="#243b5a">Write each selected format</text>
+  <text x="449" y="367" font-size="10" class="muted">SQL in dependency order · one CSV per table</text>
 
   <rect x="414" y="385" width="321" height="22" rx="11" fill="#f1f7fb"/>
   <text x="574" y="400" text-anchor="middle" font-size="10" font-weight="650" fill="#52718d">Only the selected relational slice is exported</text>
@@ -108,32 +108,44 @@
   <!-- Direction arrow -->
   <path d="M764 275h24" stroke="#8ba1bd" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <!-- SQL output -->
+  <!-- Export formats -->
   <g filter="url(#shadow)">
     <rect x="797" y="126" width="367" height="295" rx="16" fill="#ffffff" stroke="#e1e9f3"/>
   </g>
   <circle cx="824" cy="155" r="13" fill="#e7f7f2"/>
   <path d="M819 150h10v10h-10zm2 3h6m-6 3h6" fill="none" stroke="#13866e" stroke-width="1.4" stroke-linecap="round"/>
-  <text x="846" y="160" class="heading">Portable SQL dump</text>
-  <text x="815" y="187" font-size="11" class="muted">subset.sql · referenced records first</text>
+  <text x="846" y="160" class="heading">Export formats</text>
+  <text x="815" y="187" font-size="11" class="muted">One run · one collected subset graph · several formats</text>
 
-  <rect x="815" y="201" width="331" height="157" rx="10" fill="#14243a"/>
-  <circle cx="833" cy="218" r="3" fill="#ff7b72"/>
-  <circle cx="844" cy="218" r="3" fill="#ffc857"/>
-  <circle cx="855" cy="218" r="3" fill="#4ec9a4"/>
-  <text x="829" y="246" class="mono" font-size="10" fill="#7dd3c7">INSERT INTO</text>
-  <text x="910" y="246" class="mono" font-size="10" fill="#e2eaf5">country (id, name)</text>
-  <text x="829" y="261" class="mono" font-size="10" fill="#c8d6e8">VALUES (7, '…');</text>
-  <text x="829" y="283" class="mono" font-size="10" fill="#7dd3c7">INSERT INTO</text>
-  <text x="910" y="283" class="mono" font-size="10" fill="#e2eaf5">customer (id, country_id)</text>
-  <text x="829" y="298" class="mono" font-size="10" fill="#c8d6e8">VALUES (41, 7);</text>
-  <text x="829" y="320" class="mono" font-size="10" fill="#7dd3c7">INSERT INTO</text>
-  <text x="910" y="320" class="mono" font-size="10" fill="#e2eaf5">purchase_order</text>
-  <text x="829" y="335" class="mono" font-size="10" fill="#c8d6e8">VALUES (1042, 41);</text>
+  <rect x="815" y="201" width="331" height="86" rx="10" fill="#14243a"/>
+  <circle cx="833" cy="217" r="3" fill="#ff7b72"/>
+  <circle cx="844" cy="217" r="3" fill="#ffc857"/>
+  <circle cx="855" cy="217" r="3" fill="#4ec9a4"/>
+  <text x="1132" y="221" text-anchor="end" class="mono" font-size="10" font-weight="700" fill="#8fa3bd">subset.sql</text>
+  <text x="829" y="242" class="mono" font-size="10" fill="#7dd3c7">INSERT INTO</text>
+  <text x="903" y="242" class="mono" font-size="10" fill="#e2eaf5">country</text>
+  <text x="954" y="242" class="mono" font-size="10" fill="#c8d6e8">VALUES (7, '…');</text>
+  <text x="829" y="258" class="mono" font-size="10" fill="#7dd3c7">INSERT INTO</text>
+  <text x="903" y="258" class="mono" font-size="10" fill="#e2eaf5">customer</text>
+  <text x="960" y="258" class="mono" font-size="10" fill="#c8d6e8">VALUES (41, 7);</text>
+  <text x="829" y="274" class="mono" font-size="10" fill="#7dd3c7">INSERT INTO</text>
+  <text x="903" y="274" class="mono" font-size="10" fill="#e2eaf5">purchase_order</text>
+  <text x="996" y="274" class="mono" font-size="10" fill="#c8d6e8">VALUES (1042, 41);</text>
 
-  <rect x="815" y="373" width="331" height="35" rx="9" fill="#ecf8f4"/>
-  <path d="M831 390l4 4 8-9" fill="none" stroke="#159276" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="852" y="394" font-size="11" font-weight="650" fill="#327766">Ready for fixtures, analysis, or export</text>
+  <rect x="815" y="297" width="331" height="64" rx="10" fill="#f4fbf8" stroke="#d3ebe2"/>
+  <text x="829" y="316" font-size="11" font-weight="700" fill="#327766">CSV</text>
+  <text x="857" y="316" font-size="10" class="muted">one file per table, with a header row</text>
+  <rect x="827" y="327" width="84" height="22" rx="6" fill="#ffffff" stroke="#cfe6dd"/>
+  <text x="869" y="342" text-anchor="middle" class="mono" font-size="9" fill="#2f6f5f">customer.csv</text>
+  <rect x="917" y="327" width="116" height="22" rx="6" fill="#ffffff" stroke="#cfe6dd"/>
+  <text x="975" y="342" text-anchor="middle" class="mono" font-size="9" fill="#2f6f5f">purchase_order.csv</text>
+  <rect x="1039" y="327" width="95" height="22" rx="6" fill="#ffffff" stroke="#cfe6dd"/>
+  <text x="1086.5" y="342" text-anchor="middle" class="mono" font-size="9" fill="#2f6f5f">order_line.csv</text>
+
+  <rect x="815" y="371" width="331" height="37" rx="9" fill="#fafbfd" stroke="#c3cfdd" stroke-dasharray="5 4"/>
+  <text x="831" y="394" font-size="13" font-weight="700" fill="#7a8ba3">+</text>
+  <text x="848" y="393" font-size="11" font-weight="700" fill="#5d6f88">Custom exporter</text>
+  <text x="948" y="393" font-size="10" class="muted">your own format, same subset</text>
 
   <!-- Relationship graph -->
   <rect x="36" y="441" width="1128" height="113" rx="16" fill="#ffffff" stroke="#e1e9f3"/>
@@ -161,8 +173,8 @@
   <rect x="727" y="507" width="112" height="35" rx="9" fill="#f7f8fc" stroke="#e0e5ef"/>
   <text x="783" y="529" text-anchor="middle" font-size="11" font-weight="700" fill="#65748b">Product</text>
   <text x="889" y="491" font-size="10" font-weight="650" fill="#6b7c93">FK links define the slice</text>
-  <text x="889" y="509" font-size="10" class="muted">SQL rows are written in safe</text>
+  <text x="889" y="509" font-size="10" class="muted">SQL output keeps</text>
   <text x="889" y="524" font-size="10" class="muted">referenced-before-dependent order.</text>
 
-  <text x="42" y="576" font-size="10" fill="#8191a6">Doctrine ORM records · Foreign-key traversal · Dependency-ordered INSERT statements</text>
+  <text x="42" y="576" font-size="10" fill="#8191a6">Doctrine ORM records · Foreign-key traversal · SQL, CSV, and custom exporters</text>
 </svg>
