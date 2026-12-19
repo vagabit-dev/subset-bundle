@@ -340,9 +340,20 @@ bin/console vagabit:subset:dump orders --format=csv
 bin/console vagabit:subset:dump orders --format=sql,csv
 bin/console vagabit:subset:dump --list
 bin/console vagabit:subset:dump orders --quiet
+bin/console vagabit:subset:dump orders --dry-run
+bin/console vagabit:subset:dump orders --delete
+bin/console vagabit:subset:dump orders --delete --force
+bin/console vagabit:subset:dump orders --delete --disable-foreign-keys
+bin/console vagabit:subset:dump orders --delete --dry-run
 ```
 
 The output-directory override writes a format-specific destination for each selected dump (`<dump>.sql` for SQL and a `<dump>/` directory for CSV). The command displays every output path and a seed-entity progress bar; `-q` / `--quiet` suppresses all command output. An unknown dump or format is an error and returns a non-zero command status.
+
+`--dry-run` collects the configured graph but writes no export files. With `--delete`, it reports the number of matching rows without changing the database; no confirmation is needed for this read-only preview. `--delete` removes the selected records and their collected dependencies in a transaction, asking for confirmation before each dump. Use `--force` to skip confirmation; non-interactive deletion without `--force` is refused. `--disable-foreign-keys` is available only with `--delete` and asks the active platform to disable and restore its foreign-key checks. Delete mode cannot be combined with export-only options such as `--output-dir`, `--format`, `--schema`, or `--involved-schema`.
+
+Deletion is also available as the autowired `Vagabit\SubsetBundle\Dumper\SubsetDeleter` service. Its `delete(DumpConfig $dump, bool $dryRun = false, ?DumpProgressListenerInterface $progress = null, bool $disableForeignKeys = false): DeleteResult` method exposes the same preview and foreign-key behavior without a command; confirmation is a CLI concern. Deletion collects original database values without applying anonymization, so configured anonymization does not affect its predicates or source rows. `DeleteResult` provides the graph's `recordCount`, `entityCounts` and `warnings`, plus `deletedRows` (the actual affected rows, or the matching-row count for a dry run) and `dryRun`. Inject `SubsetDumper` and pass `dryRun: true` to its `dump()` method to preview an export without invoking exporters or writing files.
+
+When foreign keys remain enabled, deletion follows reverse dependency order and nulls nullable cycle-breaking references before deleting. If a row outside the collected subset references a row being deleted, the database rejects the delete and the transaction is rolled back. Disabling constraints may leave such outside rows orphaned; use it only when that is acceptable and the database user has the required privileges.
 
 Import a configured dump by name with `vagabit:subset:import`. By default the command disables foreign-key checks for the duration of the import and restores them afterward; pass `--no-disable-foreign-keys` to keep checks enabled. The command asks for confirmation interactively; use `--force` to skip it, and `--input-dir` to load `<dump>.sql` from another directory. The file is read and executed in chunks. Unless the dump contains its own transaction statements (`transaction: true`), consecutive data statements are wrapped in a single transaction, and that transaction is rolled back if one of its statements fails.
 

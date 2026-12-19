@@ -361,6 +361,11 @@ final class SqlWriter
         return implode('.', array_map($platform->quoteIdentifier(...), explode('.', $table)));
     }
 
+    public function quoteTableName(AbstractPlatform $platform, Record $record): string
+    {
+        return $record->sqlTableName ?? $this->quoteTable($platform, $record->table);
+    }
+
     private function quoteTableFromPlatformName(string $table): string
     {
         // SQL Server uses bracket quoting; this is only used for a constraint directive.

@@ -11,9 +11,11 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Vagabit\SubsetBundle\Command\SubsetDumpCommand;
 use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Config\DumpRegistry;
+use Vagabit\SubsetBundle\Dumper\DeleteResult;
 use Vagabit\SubsetBundle\Dumper\DumpResult;
 use Vagabit\SubsetBundle\Dumper\DumpProgressListenerInterface;
 use Vagabit\SubsetBundle\Dumper\GraphCollector;
+use Vagabit\SubsetBundle\Dumper\SubsetDeleter;
 use Vagabit\SubsetBundle\Dumper\SubsetDumper;
 use Vagabit\SubsetBundle\Dumper\SqlWriter;
 
@@ -138,6 +140,99 @@ final class SubsetDumpCommandTest extends TestCase
         $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
         self::assertSame(0, $tester->execute(['dumps' => ['only'], '--format' => ['sql,csv', 'csv']]));
         self::assertStringContainsString('csv: /tmp/only', $tester->getDisplay());
+    }
+
+    public function testDeleteWithForceSkipsConfirmationAndDeletesSubset(): void
+    {
+        $dump = new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp');
+        $registry = new DumpRegistry(['only' => $dump]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+        $deleter = $this->createMock(SubsetDeleter::class);
+        $deleter->expects(self::once())
+            ->method('delete')
+            ->with($dump, false, self::isInstanceOf(DumpProgressListenerInterface::class), true)
+            ->willReturn(new DeleteResult('only', 1, ['App\\Entity\\One' => 1], [], false, 1));
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper, $deleter));
+        self::assertSame(0, $tester->execute(['dumps' => ['only'], '--delete' => true, '--force' => true, '--disable-foreign-keys' => true]));
+        self::assertStringContainsString('Deleted 1 rows', $tester->getDisplay());
+    }
+
+    public function testDeleteDryRunRunsWithoutConfirmationAndDoesNotMutate(): void
+    {
+        $dump = new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp');
+        $registry = new DumpRegistry(['only' => $dump]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+        $deleter = $this->createMock(SubsetDeleter::class);
+        $deleter->expects(self::once())
+            ->method('delete')
+            ->with($dump, true, self::isInstanceOf(DumpProgressListenerInterface::class), false)
+            ->willReturn(new DeleteResult('only', 2, ['App\\Entity\\One' => 1], [], true, 2));
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper, $deleter));
+        self::assertSame(0, $tester->execute(['dumps' => ['only'], '--delete' => true, '--dry-run' => true], ['interactive' => false]));
+        self::assertStringContainsString('would delete 2 rows', $tester->getDisplay());
+    }
+
+    public function testDeclinedDeleteConfirmationDoesNotDelete(): void
+    {
+        $dump = new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp');
+        $registry = new DumpRegistry(['only' => $dump]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+        $deleter = $this->createMock(SubsetDeleter::class);
+        $deleter->expects(self::never())->method('delete');
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper, $deleter));
+        $tester->setInputs(['no']);
+        self::assertSame(0, $tester->execute(['dumps' => ['only'], '--delete' => true], ['interactive' => true]));
+        self::assertStringContainsString('cancelled', $tester->getDisplay());
+    }
+
+    public function testNonInteractiveDeleteRequiresForce(): void
+    {
+        $dump = new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp');
+        $registry = new DumpRegistry(['only' => $dump]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+        $deleter = $this->createMock(SubsetDeleter::class);
+        $deleter->expects(self::never())->method('delete');
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper, $deleter));
+        self::assertSame(1, $tester->execute(['dumps' => ['only'], '--delete' => true], ['interactive' => false]));
+        self::assertStringContainsString('use --force', $tester->getDisplay());
+    }
+
+    public function testDryRunOptionIsPassedToDumper(): void
+    {
+        $dump = new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp');
+        $registry = new DumpRegistry(['only' => $dump]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->with($dump, null, self::isInstanceOf(DumpProgressListenerInterface::class), null, null, true)
+            ->willReturn(new DumpResult('only', '/tmp/only.sql', 1, dryRun: true));
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+        self::assertSame(0, $tester->execute(['dumps' => ['only'], '--dry-run' => true]));
+        self::assertStringContainsString('no files were written', $tester->getDisplay());
+    }
+
+    public function testDeleteRejectsDumpOutputOptions(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp'),
+        ]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+        $deleter = $this->createMock(SubsetDeleter::class);
+        $deleter->expects(self::never())->method('delete');
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper, $deleter));
+        self::assertSame(1, $tester->execute(['dumps' => ['only'], '--delete' => true, '--format' => ['csv']]));
+        self::assertStringContainsString('cannot be used together', $tester->getDisplay());
     }
 
     public function testSchemaOptionsCannotBeUsedTogether(): void

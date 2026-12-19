@@ -18,6 +18,7 @@ final class DumpResult
         public readonly array $entityCounts = [],
         public readonly string $format = 'sql',
         array $outputs = [],
+        public readonly bool $dryRun = false,
     ) {
         $this->outputs = $outputs === [] ? [$format => $file] : $outputs;
     }

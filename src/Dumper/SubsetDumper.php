@@ -61,6 +61,7 @@ class SubsetDumper
         ?DumpProgressListenerInterface $progress = null,
         ?string $schema = null,
         string|array|null $format = null,
+        bool $dryRun = false,
     ): DumpResult
     {
         if ($schema !== null && !in_array($schema, [self::SCHEMA_NONE, self::SCHEMA_FULL, self::SCHEMA_INVOLVED], true)) {
@@ -122,17 +123,33 @@ class SubsetDumper
             $contexts[$selectedFormat] = $context;
         }
 
-        $graph = $this->graphCollector->collect($manager, $dump, $progress, $this->globalAnonymization->merge($dump->anonymization));
-        foreach ($formats as $selectedFormat) {
-            $this->exporters[$selectedFormat]->export($graph, $contexts[$selectedFormat]);
+        $graph = $this->collect($dump, $progress);
+        if (!$dryRun) {
+            foreach ($formats as $selectedFormat) {
+                $this->exporters[$selectedFormat]->export($graph, $contexts[$selectedFormat]);
+            }
         }
 
         $firstFormat = $formats[0];
         $file = $outputPaths[$firstFormat];
-        $result = new DumpResult($dump->name, $file, $graph->count(), $graph->warnings(), $this->countEntities($graph->records()), $firstFormat, $outputPaths);
-        $this->logger?->debug('Subset dump written.', ['dump' => $dump->name, 'outputs' => $outputPaths, 'record_count' => $result->recordCount]);
+        $result = new DumpResult($dump->name, $file, $graph->count(), $graph->warnings(), $this->countEntities($graph), $firstFormat, $outputPaths, $dryRun);
+        $this->logger?->debug($dryRun ? 'Subset dump dry run completed.' : 'Subset dump written.', ['dump' => $dump->name, 'outputs' => $outputPaths, 'record_count' => $result->recordCount]);
 
         return $result;
+    }
+
+    public function collect(DumpConfig $dump, ?DumpProgressListenerInterface $progress = null, bool $anonymize = true): DumpGraph
+    {
+        $manager = $this->managerRegistry->getManager($dump->entityManager);
+        if (!$manager instanceof EntityManagerInterface) {
+            throw new \RuntimeException(sprintf('Manager "%s" is not a Doctrine ORM entity manager.', $dump->entityManager));
+        }
+
+        $anonymization = $anonymize
+            ? $this->globalAnonymization->merge($dump->anonymization)
+            : new AnonymizationConfig();
+
+        return $this->graphCollector->collect($manager, $dump, $progress, $anonymization);
     }
 
     /**
@@ -142,20 +159,15 @@ class SubsetDumper
      */
     public function findCycles(DumpConfig $dump, ?DumpProgressListenerInterface $progress = null): array
     {
-        $manager = $this->managerRegistry->getManager($dump->entityManager);
-        if (!$manager instanceof EntityManagerInterface) {
-            throw new \RuntimeException(sprintf('Manager "%s" is not a Doctrine ORM entity manager.', $dump->entityManager));
-        }
-
-        return $this->graphCollector->collect($manager, $dump, $progress, $this->globalAnonymization->merge($dump->anonymization))->findCycles();
+        return $this->collect($dump, $progress)->findCycles();
     }
 
-    /** @param array<string, Record> $records @return array<string, int> */
-    private function countEntities(array $records): array
+    /** @return array<string, int> */
+    public function countEntities(DumpGraph $graph): array
     {
         $entities = [];
         $counts = [];
-        foreach ($records as $record) {
+        foreach ($graph->records() as $record) {
             if (str_starts_with($record->key, 'join:')) {
                 $label = 'join table '.$record->table;
                 $counts[$label] = ($counts[$label] ?? 0) + 1;

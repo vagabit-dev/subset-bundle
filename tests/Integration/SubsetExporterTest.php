@@ -122,6 +122,18 @@ final class SubsetExporterTest extends TestCase
         ], $this->readCsv($result->outputs['csv'].DIRECTORY_SEPARATOR.'countries.csv'));
     }
 
+    public function testDryRunCollectsWithoutWritingOutput(): void
+    {
+        $result = $this->createDumper()->dump(
+            new DumpConfig('country-preview', entities: [new EntitySelection(Country::class, ids: [1])]),
+            dryRun: true,
+        );
+
+        self::assertTrue($result->dryRun);
+        self::assertSame(1, $result->recordCount);
+        self::assertFileDoesNotExist($result->file);
+    }
+
     public function testMultipleFormatsRejectSingleConfiguredOutputFileBeforeManagerLookup(): void
     {
         $registry = $this->createMock(ManagerRegistry::class);

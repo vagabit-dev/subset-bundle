@@ -24,7 +24,8 @@ The SQL format is intended for fixture creation, focused database analysis or cu
 - Export dependency-ordered SQL `INSERT` statements or one CSV file per table, combine formats in a single run using the same collected subset graph, and add formats with custom exporters.
 - Include the full mapped schema or only the schema for tables involved in a SQL export.
 - Anonymize configured fields with fixed, field-based, templated, HMAC, null, or custom strategies without changing source data.
-- Define dumps in YAML or PHP services, then list, export, and import them with Symfony console commands.
+- Delete a configured subset transactionally with confirmation, or preview exports and deletions with `--dry-run`.
+- Define dumps in YAML or PHP services, then list, export, delete, and import them with Symfony console commands or bundle services.
 
 ## Example use cases:
 
@@ -98,6 +99,8 @@ List the configured dump, then export it:
 ```bash
 bin/console vagabit:subset:dump --list
 bin/console vagabit:subset:dump customer_orders
+bin/console vagabit:subset:dump customer_orders --dry-run
+bin/console vagabit:subset:dump customer_orders --delete
 ```
 
 The SQL file is written to `var/subsets/customer_orders.sql`. To load it into a target environment, configure that application's database connection and run:

@@ -11,6 +11,7 @@ use Vagabit\SubsetBundle\Command\SubsetImportCommand;
 use Vagabit\SubsetBundle\Command\SubsetDumpCommand;
 use Vagabit\SubsetBundle\Dumper\GraphCollector;
 use Vagabit\SubsetBundle\Dumper\MappingAccessor;
+use Vagabit\SubsetBundle\Dumper\SubsetDeleter;
 use Vagabit\SubsetBundle\Dumper\SubsetDumper;
 use Vagabit\SubsetBundle\Dumper\SubsetImporter;
 use Vagabit\SubsetBundle\Dumper\SchemaWriter;
@@ -28,7 +29,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 return static function (ContainerConfigurator $container): void {
     $services = $container->services()->defaults()->autowire()->autoconfigure();
     $services->load('Vagabit\\SubsetBundle\\', '../src/')
-        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception,Exporter/DumpExporterInterface.php,Exporter/ExportContext.php}');
+        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception,Exporter/DumpExporterInterface.php,Exporter/ExportContext.php,Dumper/DeleteResult.php}');
 
     $services->set(MappingAccessor::class);
     $services->set(IdFileReader::class);
@@ -50,6 +51,7 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$globalAnonymization', '%vagabit_subset.anonymization%')
         ->arg('$exporters', tagged_iterator(DumpExporterInterface::class))
         ->arg('$defaultFormat', '%vagabit_subset.format%');
+    $services->set(SubsetDeleter::class);
     $services->set(DumpRegistry::class)
         ->arg('$dumps', '%vagabit_subset.dumps%')
         ->arg('$providers', tagged_iterator(DumpProviderInterface::class));
