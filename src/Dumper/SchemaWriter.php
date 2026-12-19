@@ -18,9 +18,14 @@ final class SchemaWriter
         EntityManagerInterface $entityManager,
         ?DumpGraph $onlyTablesOf = null,
         bool $includeUnmappedColumns = true,
+        ?DumpGraph $graph = null,
     ): array {
         $metadata = $entityManager->getMetadataFactory()->getAllMetadata();
         $schema = (new SchemaTool($entityManager))->getSchemaFromMetadata($metadata);
+        $graph ??= $onlyTablesOf;
+        if ($graph !== null) {
+            $schema = $this->includeUnmappedTables($schema, $entityManager, $graph, $onlyTablesOf !== null);
+        }
         if ($onlyTablesOf !== null) {
             $this->filterToTables($schema, $entityManager, $onlyTablesOf, $metadata);
         }
@@ -29,6 +34,82 @@ final class SchemaWriter
         }
 
         return $schema->toSql($entityManager->getConnection()->getDatabasePlatform());
+    }
+
+    private function includeUnmappedTables(
+        Schema $schema,
+        EntityManagerInterface $entityManager,
+        DumpGraph $graph,
+        bool $involved,
+    ): Schema {
+        $schemaManager = $entityManager->getConnection()->createSchemaManager();
+        $existingTables = [];
+        foreach ($schema->getTables() as $table) {
+            $existingTables[$this->normalizeName($this->assetName($table))] = true;
+        }
+        $availableTables = [];
+        foreach ($schemaManager->listTableNames() as $tableName) {
+            $availableTables[$this->normalizeName((string) $tableName)] = (string) $tableName;
+        }
+
+        $tables = [];
+        $includedTables = [];
+        foreach ($graph->records() as $record) {
+            $includedTables[$this->normalizeName($record->table)] = true;
+            if (!str_starts_with($record->key, 'table:') || $this->containsTable($existingTables, $record->table)) {
+                continue;
+            }
+
+            $tableName = $this->findAvailableTable($record->table, $availableTables);
+            $normalizedName = $this->normalizeName($tableName);
+            if (isset($tables[$normalizedName])) {
+                continue;
+            }
+            $tables[$normalizedName] = $schemaManager->introspectTable($tableName);
+        }
+
+        if ($tables === []) {
+            return $schema;
+        }
+
+        if (!$involved) {
+            foreach ($schema->getTables() as $table) {
+                $includedTables[$this->normalizeName($this->assetName($table))] = true;
+            }
+            foreach ($tables as $table) {
+                $this->removeForeignKeysToExcludedTables($table, $includedTables);
+            }
+        }
+
+        return new Schema(
+            [...$schema->getTables(), ...array_values($tables)],
+            $schema->getSequences(),
+            $schemaManager->createSchemaConfig(),
+            $schema->getNamespaces(),
+        );
+    }
+
+    /** @param array<string, string> $availableTables */
+    private function findAvailableTable(string $tableName, array $availableTables): string
+    {
+        $normalized = $this->normalizeName($tableName);
+        if (isset($availableTables[$normalized])) {
+            return $availableTables[$normalized];
+        }
+
+        $matches = [];
+        if (!str_contains($normalized, '.')) {
+            foreach ($availableTables as $name => $actualName) {
+                if (substr($name, (int) strrpos('.'.$name, '.')) === '.'.$normalized) {
+                    $matches[] = $actualName;
+                }
+            }
+        }
+        if (count($matches) === 1) {
+            return $matches[0];
+        }
+
+        throw new \RuntimeException(sprintf('The schema for collected table "%s" is no longer available.', $tableName));
     }
 
     private function includeUnmappedColumns(Schema $schema, EntityManagerInterface $entityManager): void

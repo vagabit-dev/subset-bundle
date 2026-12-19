@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Vagabit\SubsetBundle\Dumper;
 
+use Vagabit\SubsetBundle\Incremental\ChangeSet;
+
 final class DumpResult
 {
     /** @var array<string, string> */
@@ -19,6 +21,7 @@ final class DumpResult
         public readonly string $format = 'sql',
         array $outputs = [],
         public readonly bool $dryRun = false,
+        public readonly ?ChangeSet $changes = null,
     ) {
         $this->outputs = $outputs === [] ? [$format => $file] : $outputs;
     }

@@ -11,15 +11,20 @@ use Vagabit\SubsetBundle\Config\DumpRegistry;
 use Vagabit\SubsetBundle\Command\SubsetImportCommand;
 use Vagabit\SubsetBundle\Command\SubsetDumpCommand;
 use Vagabit\SubsetBundle\Dumper\GraphCollector;
+use Vagabit\SubsetBundle\Dumper\BatchedRowFetcher;
 use Vagabit\SubsetBundle\Dumper\MappingAccessor;
 use Vagabit\SubsetBundle\Dumper\SubsetDeleter;
 use Vagabit\SubsetBundle\Dumper\SubsetDumper;
+use Vagabit\SubsetBundle\Dumper\UnmappedTableCollector;
 use Vagabit\SubsetBundle\Dumper\SubsetImporter;
 use Vagabit\SubsetBundle\Dumper\SchemaWriter;
 use Vagabit\SubsetBundle\Dumper\SqlWriter;
 use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
 use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
 use Vagabit\SubsetBundle\Exporter\SqlDumpExporter;
+use Vagabit\SubsetBundle\Incremental\JsonFileManifestStore;
+use Vagabit\SubsetBundle\Incremental\IncrementalPlanner;
+use Vagabit\SubsetBundle\Incremental\ManifestStoreInterface;
 use Vagabit\SubsetBundle\Profiling\QueryCountingMiddleware;
 use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 use Vagabit\SubsetBundle\Selection\IdFileReader;
@@ -33,7 +38,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 return static function (ContainerConfigurator $container): void {
     $services = $container->services()->defaults()->autowire()->autoconfigure();
     $services->load('Vagabit\\SubsetBundle\\', '../src/')
-        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception,Exporter/DumpExporterInterface.php,Exporter/ExportContext.php,Dumper/DeleteResult.php}');
+        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/TableSelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception,Exporter/DumpExporterInterface.php,Exporter/ExportContext.php,Dumper/DeleteResult.php,Dumper/MaxRecordsGuard.php}');
 
     $services->set(MappingAccessor::class);
     $services->set(SubsetProfiler::class);
@@ -42,12 +47,18 @@ return static function (ContainerConfigurator $container): void {
     $services->set(IdListParser::class);
     $services->set(IdResolver::class)
         ->arg('$selectorServices', tagged_locator(IdSelectorInterface::class));
+    $services->set(BatchedRowFetcher::class);
+    $services->set(UnmappedTableCollector::class)
+        ->arg('$idFileReader', service(IdFileReader::class))
+        ->arg('$rowFetcher', service(BatchedRowFetcher::class))
+        ->arg('$profiler', service(SubsetProfiler::class));
     $services->set(AdHocDumpFactory::class)
         ->arg('$globalOptions', '%vagabit_subset.options%')
         ->arg('$globalAnonymization', '%vagabit_subset.anonymization%')
         ->arg('$globalOutputDirectory', '%vagabit_subset.output_dir%')
         ->arg('$defaultFormat', '%vagabit_subset.format%');
     $services->set(GraphCollector::class)
+        ->arg('$batchedRowFetcher', service(BatchedRowFetcher::class))
         ->arg('$logger', service('logger')->ignoreOnInvalid())
         ->arg('$profiler', service(SubsetProfiler::class));
     $services->set(Anonymizer::class)
@@ -58,13 +69,20 @@ return static function (ContainerConfigurator $container): void {
     $services->set(SqlDumpExporter::class);
     $services->set(CsvDumpExporter::class)
         ->arg('$nullValue', '%vagabit_subset.csv_null_value%');
+    $services->set(JsonFileManifestStore::class)
+        ->arg('$directory', '%vagabit_subset.incremental.manifest_dir%');
+    $services->alias(ManifestStoreInterface::class, JsonFileManifestStore::class);
     $services->set(SubsetDumper::class)
+        ->arg('$unmappedTableCollector', service(UnmappedTableCollector::class))
         ->arg('$globalOutputDirectory', '%vagabit_subset.output_dir%')
         ->arg('$logger', service('logger')->ignoreOnInvalid())
         ->arg('$globalAnonymization', '%vagabit_subset.anonymization%')
         ->arg('$exporters', tagged_iterator(DumpExporterInterface::class))
         ->arg('$defaultFormat', '%vagabit_subset.format%')
-        ->arg('$profiler', service(SubsetProfiler::class));
+        ->arg('$profiler', service(SubsetProfiler::class))
+        ->arg('$manifestStore', service(ManifestStoreInterface::class))
+        ->arg('$incrementalPlanner', service(IncrementalPlanner::class))
+        ->arg('$incrementalEnabled', '%vagabit_subset.incremental.enabled%');
     $services->set(SubsetDeleter::class)
         ->arg('$profiler', service(SubsetProfiler::class));
     $services->set(DumpRegistry::class)

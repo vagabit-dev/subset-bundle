@@ -21,6 +21,7 @@ final class ExportContext
      * @param string                    $outputPath   Resolved file or directory path for this format.
      * @param string                    $schemaMode   Schema mode: `none`, `full`, or `involved`.
      * @param array<string, scalar|null> $metadata    Available dump and database metadata.
+     * @param array<string, true>        $updateKeys   Modified records to emit as UPDATE statements or CSV update rows.
      */
     public function __construct(
         public readonly DumpConfig $dump,
@@ -28,6 +29,7 @@ final class ExportContext
         public readonly string $outputPath,
         public readonly string $schemaMode,
         public readonly array $metadata = [],
+        public readonly array $updateKeys = [],
     ) {
     }
 }

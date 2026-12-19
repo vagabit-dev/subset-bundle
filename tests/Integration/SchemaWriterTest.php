@@ -98,6 +98,69 @@ final class SchemaWriterTest extends TestCase
         }
     }
 
+    public function testInvolvedSchemaIncludesIntrospectedUnmappedTableAndRemovesExcludedForeignKeys(): void
+    {
+        $this->createUnmappedSupportTable();
+        $graph = new DumpGraph();
+        $graph->add(new Record(
+            'table:legacy_support:1',
+            'legacy_support',
+            ['id' => 1, 'country_id' => 999, 'payload' => 'support'],
+            [],
+            ['id'],
+        ));
+
+        $schemaStatements = (new SchemaWriter())->createStatements($this->entityManager, $graph);
+        $createTableStatements = array_values(array_filter(
+            $schemaStatements,
+            static fn (string $statement): bool => str_starts_with(strtoupper($statement), 'CREATE TABLE'),
+        ));
+
+        self::assertCount(1, $createTableStatements);
+        self::assertStringContainsString('legacy_support', strtolower($createTableStatements[0]));
+        self::assertStringNotContainsString('references countries', strtolower(implode("\n", $schemaStatements)));
+
+        $sql = (new SqlWriter())->write(
+            $graph,
+            $this->entityManager->getConnection()->getDatabasePlatform(),
+            new DumpOptions(disableForeignKeys: false),
+            $schemaStatements,
+        );
+        $target = $this->createEntityManager();
+        try {
+            $this->executeSql($target, $sql);
+            self::assertSame('support', $target->getConnection()->fetchOne('SELECT payload FROM legacy_support WHERE id = 1'));
+        } finally {
+            $target->close();
+        }
+    }
+
+    public function testFullSchemaIncludesUnmappedTablesPresentInTheDumpGraph(): void
+    {
+        $this->createUnmappedSupportTable();
+        $graph = new DumpGraph();
+        $graph->add(new Record(
+            'table:legacy_support:1',
+            'legacy_support',
+            ['id' => 1, 'country_id' => 1, 'payload' => 'support'],
+            [],
+            ['id'],
+        ));
+        $mappedTables = (new SchemaTool($this->entityManager))
+            ->getSchemaFromMetadata($this->entityManager->getMetadataFactory()->getAllMetadata())
+            ->getTables();
+
+        $schemaStatements = (new SchemaWriter())->createStatements($this->entityManager, graph: $graph);
+        $createTableStatements = array_values(array_filter(
+            $schemaStatements,
+            static fn (string $statement): bool => str_starts_with(strtoupper($statement), 'CREATE TABLE'),
+        ));
+
+        self::assertCount(count($mappedTables) + 1, $createTableStatements);
+        self::assertStringContainsString('legacy_support', strtolower(implode("\n", $createTableStatements)));
+        self::assertStringContainsString('references countries', strtolower(implode("\n", $createTableStatements)));
+    }
+
     public function testUnmappedColumnsAreDumpedByDefaultWithMatchingSchema(): void
     {
         $this->entityManager->getConnection()->executeStatement('ALTER TABLE countries ADD legacy_code VARCHAR(32)');
@@ -161,6 +224,13 @@ final class SchemaWriterTest extends TestCase
                 $entityManager->getConnection()->executeStatement($statement);
             }
         }
+    }
+
+    private function createUnmappedSupportTable(): void
+    {
+        $this->entityManager->getConnection()->executeStatement(
+            'CREATE TABLE legacy_support (id INTEGER PRIMARY KEY, country_id INTEGER NOT NULL, payload VARCHAR(32), FOREIGN KEY (country_id) REFERENCES countries (id))',
+        );
     }
 
     private function createEntityManager(): EntityManager

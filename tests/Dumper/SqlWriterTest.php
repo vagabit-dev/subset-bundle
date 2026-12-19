@@ -56,6 +56,44 @@ final class SqlWriterTest extends TestCase
         self::assertStringNotContainsString('-- Empty:', $sql);
     }
 
+    public function testOmitsHeaderWhenDisabled(): void
+    {
+        $sql = (new SqlWriter())->write(
+            new DumpGraph(),
+            self::sqlitePlatform(),
+            new DumpOptions(disableForeignKeys: false, header: DumpOptions::HEADER_NONE),
+            metadata: ['Database' => 'app'],
+        );
+
+        self::assertSame('', $sql);
+    }
+
+    public function testWritesRichHeaderAndPerTableCounts(): void
+    {
+        $graph = new DumpGraph();
+        $graph->add(new Record('one', 'orders', ['id' => 1], identifierColumns: ['id']));
+        $graph->add(new Record('two', 'orders', ['id' => 2], identifierColumns: ['id']));
+        $graph->add(new Record('one-user', 'users', ['id' => 1], identifierColumns: ['id']));
+
+        $sql = (new SqlWriter())->write(
+            $graph,
+            self::sqlitePlatform(),
+            new DumpOptions(disableForeignKeys: false, header: DumpOptions::HEADER_RICH),
+            metadata: [
+                'Generated At' => '2026-12-19T16:14:00Z',
+                'Bundle Version' => '1.2.1',
+                'PHP Version' => '8.4.0',
+                'Config Hash' => 'abc123',
+            ],
+        );
+
+        self::assertStringContainsString('-- Generated At: 2026-12-19T16:14:00Z', $sql);
+        self::assertStringContainsString('-- Bundle Version: 1.2.1', $sql);
+        self::assertStringContainsString('-- PHP Version: 8.4.0', $sql);
+        self::assertStringContainsString('-- Config Hash: abc123', $sql);
+        self::assertStringContainsString('-- Records per table: orders: 2, users: 1', $sql);
+    }
+
     public function testWritesDeferredUpdatesAfterInsertsAndBeforeCommit(): void
     {
         $graph = new DumpGraph();
@@ -77,6 +115,32 @@ final class SqlWriterTest extends TestCase
         self::assertLessThan($firstUpdate, $secondInsert);
         self::assertLessThan($secondUpdate, $firstUpdate);
         self::assertLessThan($commit, $secondUpdate);
+    }
+
+    public function testWritesModifiedRowsAsIdentifierUpdatesBetweenInsertBatches(): void
+    {
+        $graph = new DumpGraph();
+        $graph->add(new Record('one', 'accounts', ['tenant_id' => 7, 'id' => 1, 'name' => 'New one'], identifierColumns: ['tenant_id', 'id']));
+        $graph->add(new Record('two', 'accounts', ['tenant_id' => 7, 'id' => 2, 'name' => 'Updated two', 'active' => false], identifierColumns: ['tenant_id', 'id']));
+        $graph->add(new Record('three', 'accounts', ['tenant_id' => 7, 'id' => 3, 'name' => 'New three'], identifierColumns: ['tenant_id', 'id']));
+
+        $sql = (new SqlWriter())->write(
+            $graph,
+            self::sqlitePlatform(),
+            new DumpOptions(disableForeignKeys: false, insertBatchSize: 10),
+            updateKeys: ['two' => true],
+        );
+
+        $firstInsert = strpos($sql, 'INSERT INTO "accounts" ("tenant_id", "id", "name") VALUES (7, 1, \'New one\');');
+        $update = strpos($sql, 'UPDATE "accounts" SET "name" = \'Updated two\', "active" = 0 WHERE "tenant_id" = 7 AND "id" = 2;');
+        $secondInsert = strpos($sql, 'INSERT INTO "accounts" ("tenant_id", "id", "name") VALUES (7, 3, \'New three\');');
+
+        self::assertNotFalse($firstInsert);
+        self::assertNotFalse($update);
+        self::assertNotFalse($secondInsert);
+        self::assertLessThan($update, $firstInsert);
+        self::assertLessThan($secondInsert, $update);
+        self::assertSame(2, substr_count($sql, 'INSERT INTO "accounts"'));
     }
 
     public function testRejectsDeferredUpdatesWithoutIdentifierColumns(): void

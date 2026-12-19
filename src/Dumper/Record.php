@@ -17,6 +17,8 @@ final class Record
         public readonly array $binaryColumns = [],
         public readonly ?string $sqlTableName = null,
         public readonly array $sqlColumnNames = [],
+        public readonly ?string $fingerprint = null,
+        public readonly ?string $version = null,
     ) {
     }
 }

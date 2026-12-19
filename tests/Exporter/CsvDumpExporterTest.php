@@ -103,6 +103,37 @@ final class CsvDumpExporterTest extends TestCase
         ], $this->readCsv($outputPath.DIRECTORY_SEPARATOR.'nullable_values.csv'));
     }
 
+    public function testWritesModifiedRowsToAnUpdatesFileWithTheSameHeader(): void
+    {
+        $outputPath = $this->directory.DIRECTORY_SEPARATOR.'updates';
+        $graph = new DumpGraph();
+        $graph->add(new Record('Account:1@accounts', 'accounts', ['id' => 1, 'email' => 'new@example.test'], identifierColumns: ['id']));
+        $graph->add(new Record('Account:2@accounts', 'accounts', ['id' => 2, 'email' => 'changed@example.test'], identifierColumns: ['id']));
+
+        (new CsvDumpExporter())->export($graph, $this->context($outputPath, updateKeys: ['Account:2@accounts' => true]));
+
+        self::assertSame([
+            ['id', 'email'],
+            ['1', 'new@example.test'],
+        ], $this->readCsv($outputPath.DIRECTORY_SEPARATOR.'accounts.csv'));
+        self::assertSame([
+            ['id', 'email'],
+            ['2', 'changed@example.test'],
+        ], $this->readCsv($outputPath.DIRECTORY_SEPARATOR.'accounts.updates.csv'));
+    }
+
+    public function testUpdateOnlyTableDoesNotCreateAnEmptyInsertFile(): void
+    {
+        $outputPath = $this->directory.DIRECTORY_SEPARATOR.'update-only';
+        $graph = new DumpGraph();
+        $graph->add(new Record('Account:1@accounts', 'accounts', ['id' => 1, 'email' => 'changed@example.test'], identifierColumns: ['id']));
+
+        (new CsvDumpExporter())->export($graph, $this->context($outputPath, updateKeys: ['Account:1@accounts' => true]));
+
+        self::assertFileExists($outputPath.DIRECTORY_SEPARATOR.'accounts.updates.csv');
+        self::assertFileDoesNotExist($outputPath.DIRECTORY_SEPARATOR.'accounts.csv');
+    }
+
     public function testRejectsSchemaOutput(): void
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -111,13 +142,19 @@ final class CsvDumpExporterTest extends TestCase
         (new CsvDumpExporter())->export(new DumpGraph(), $this->context($this->directory, SubsetDumper::SCHEMA_FULL));
     }
 
-    private function context(string $outputPath, string $schemaMode = SubsetDumper::SCHEMA_NONE): ExportContext
+    private function context(
+        string $outputPath,
+        string $schemaMode = SubsetDumper::SCHEMA_NONE,
+        array $updateKeys = [],
+    ): ExportContext
     {
         return new ExportContext(
             new DumpConfig('test', entities: ['App\\Entity\\Example']),
             $this->createMock(EntityManagerInterface::class),
             $outputPath,
             $schemaMode,
+            [],
+            $updateKeys,
         );
     }
 

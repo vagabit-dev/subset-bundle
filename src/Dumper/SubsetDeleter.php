@@ -152,7 +152,8 @@ class SubsetDeleter
         $affectedRows = 0;
         foreach ($batches as $batch) {
             $record = $batch[0];
-            $allColumns = str_starts_with($record->key, 'join:');
+            $allColumns = str_starts_with($record->key, 'join:')
+                || (str_starts_with($record->key, 'table:') && $record->identifierColumns === []);
             if (count($batch) === 1) {
                 [$where, $parameters, $types] = $this->predicate($record, $platform, $allColumns);
             } else {
@@ -299,7 +300,8 @@ class SubsetDeleter
         $groups = [];
         $groupIndexes = [];
         foreach ($readyRecords as $record) {
-            $allColumns = str_starts_with($record->key, 'join:');
+            $allColumns = str_starts_with($record->key, 'join:')
+                || (str_starts_with($record->key, 'table:') && $record->identifierColumns === []);
             $signature = $this->deleteBatchSignature($record, $platform, $allColumns);
             if ($signature === null) {
                 $groups[] = ['records' => [$record], 'batch_size' => 1];

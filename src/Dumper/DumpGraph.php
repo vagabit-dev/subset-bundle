@@ -61,7 +61,7 @@ final class DumpGraph
 
     private bool $cycleLogged = false;
 
-    public function __construct(private readonly ?LoggerInterface $logger = null)
+    public function __construct(private readonly ?LoggerInterface $logger = null, private readonly bool $canonicalOrder = false)
     {
     }
 
@@ -83,6 +83,8 @@ final class DumpGraph
                 array_values(array_unique(array_merge($existing->binaryColumns, $record->binaryColumns))),
                 $existing->sqlTableName ?? $record->sqlTableName,
                 array_replace($existing->sqlColumnNames, $record->sqlColumnNames),
+                $existing->fingerprint ?? $record->fingerprint,
+                $existing->version ?? $record->version,
             );
         } else {
             $this->records[$key] = $record;
@@ -153,6 +155,8 @@ final class DumpGraph
             array_map('strval', array_keys($binaryColumns)),
             $record->sqlTableName,
             $record->sqlColumnNames,
+            $record->fingerprint,
+            $record->version,
         );
     }
 
@@ -173,6 +177,55 @@ final class DumpGraph
     public function count(): int
     {
         return count($this->records);
+    }
+
+    /** @param array<string, true> $keys */
+    public function subset(array $keys): self
+    {
+        $subset = new self($this->logger, $this->canonicalOrder);
+        foreach ($this->records as $key => $record) {
+            if (!isset($keys[$key])) {
+                continue;
+            }
+            $subset->add(new Record(
+                $record->key,
+                $record->table,
+                $record->columns,
+                [],
+                $record->identifierColumns,
+                $record->autoIncrement,
+                $record->binaryColumns,
+                $record->sqlTableName,
+                $record->sqlColumnNames,
+                $record->fingerprint,
+                $record->version,
+            ));
+        }
+
+        foreach ($this->dependencies as $recordKey => $dependencies) {
+            if (!isset($keys[$recordKey])) {
+                continue;
+            }
+            foreach ($dependencies as $dependencyKey => $_) {
+                $dependencyKey = (string) $dependencyKey;
+                if (!isset($keys[$dependencyKey])) {
+                    continue;
+                }
+                $nullableColumns = $this->nullableDependencyColumns[$recordKey][$dependencyKey] ?? null;
+                $subset->addDependency(
+                    $recordKey,
+                    $dependencyKey,
+                    $nullableColumns === null ? [] : array_map('strval', array_keys($nullableColumns)),
+                    $nullableColumns !== null,
+                );
+            }
+        }
+
+        foreach ($this->warnings as $warning) {
+            $subset->addWarning($warning);
+        }
+
+        return $subset;
     }
 
     public function setDiscoveryReport(DiscoveryReport $report): void
@@ -212,7 +265,18 @@ final class DumpGraph
         $this->orderingWarnings = [];
         $this->cycleLogged = false;
         $records = $this->records();
-        $adjacency = $this->dependencyAdjacency();
+        if ($this->canonicalOrder) {
+            $this->canonicalizeRecords($records);
+        }
+        $adjacency = $this->dependencyAdjacency(recordKeys: array_keys($records));
+        if ($this->canonicalOrder) {
+            $rank = array_flip(array_keys($records));
+            foreach ($records as $key => $_record) {
+                if (count($adjacency[$key]) > 1) {
+                    usort($adjacency[$key], static fn (string $left, string $right): int => $rank[$left] <=> $rank[$right]);
+                }
+            }
+        }
         $deferredColumns = [];
         $deferredEdges = [];
         foreach ($this->stronglyConnectedComponents($adjacency) as $component) {
@@ -271,6 +335,8 @@ final class DumpGraph
                 $record->binaryColumns,
                 $record->sqlTableName,
                 $record->sqlColumnNames,
+                $record->fingerprint,
+                $record->version,
             );
         }
 
@@ -583,6 +649,8 @@ final class DumpGraph
             $record->binaryColumns,
             $record->sqlTableName,
             $record->sqlColumnNames,
+            $record->fingerprint,
+            $record->version,
         );
     }
 
@@ -611,11 +679,15 @@ final class DumpGraph
         }
     }
 
-    /** @return array<string, list<string>> */
-    private function dependencyAdjacency(bool $onlyNonNullable = false): array
+    /** @param list<string>|null $recordKeys
+     *  @return array<string, list<string>>
+     */
+    private function dependencyAdjacency(bool $onlyNonNullable = false, ?array $recordKeys = null): array
     {
-        $adjacency = array_fill_keys(array_keys($this->records), []);
-        foreach ($this->dependencies as $recordKey => $dependencies) {
+        $recordKeys ??= array_map('strval', array_keys($this->records));
+        $adjacency = array_fill_keys($recordKeys, []);
+        foreach ($recordKeys as $recordKey) {
+            $dependencies = $this->dependencies[$recordKey] ?? [];
             foreach ($dependencies as $dependencyKey => $_) {
                 $dependencyKey = (string) $dependencyKey;
                 if (!isset($this->records[$dependencyKey])) {
@@ -629,6 +701,127 @@ final class DumpGraph
         }
 
         return $adjacency;
+    }
+
+    /** @param array<string, Record> $records */
+    private function canonicalizeRecords(array &$records): void
+    {
+        $byTable = [];
+        foreach ($records as $record) {
+            $table = $record->table;
+            if (!isset($byTable[$table])) {
+                $byTable[$table] = ['numeric' => true, 'records' => []];
+            }
+            $group = &$byTable[$table];
+            $identifierColumns = $record->identifierColumns;
+            $identifier = count($identifierColumns) === 1 ? ($record->columns[$identifierColumns[0]] ?? null) : null;
+            if ($group['numeric'] && self::isIntegerIdentifier($identifier)) {
+                $identifierKey = self::normalizeIntegerIdentifier($identifier);
+                if (array_key_exists($identifierKey, $group['records'])) {
+                    $group['records'] = array_values($group['records']);
+                    $group['numeric'] = false;
+                    $group['records'][] = $record;
+                } else {
+                    $group['records'][$identifierKey] = $record;
+                }
+
+                unset($group);
+
+                continue;
+            }
+
+            if ($group['numeric']) {
+                $group['records'] = array_values($group['records']);
+                $group['numeric'] = false;
+            }
+            $group['records'][] = $record;
+            unset($group);
+        }
+        ksort($byTable, SORT_STRING);
+
+        $records = [];
+        foreach ($byTable as &$group) {
+            if ($group['numeric']) {
+                ksort($group['records'], SORT_NUMERIC);
+                foreach ($group['records'] as $record) {
+                    $records[$record->key] = $record;
+                }
+                unset($group['records']);
+
+                continue;
+            }
+
+            usort($group['records'], static function (Record $left, Record $right): int {
+                $leftIdentifiers = self::identifierTuple($left);
+                $rightIdentifiers = self::identifierTuple($right);
+                $length = min(count($leftIdentifiers), count($rightIdentifiers));
+                for ($index = 0; $index < $length; ++$index) {
+                    $comparison = self::compareIdentifierValues($leftIdentifiers[$index], $rightIdentifiers[$index]);
+                    if ($comparison !== 0) {
+                        return $comparison;
+                    }
+                }
+
+                return count($leftIdentifiers) <=> count($rightIdentifiers) ?: strcmp($left->key, $right->key);
+            });
+            foreach ($group['records'] as $record) {
+                $records[$record->key] = $record;
+            }
+            unset($group['records']);
+        }
+        unset($group);
+    }
+
+    private static function isIntegerIdentifier(mixed $identifier): bool
+    {
+        return is_int($identifier) || (is_string($identifier) && preg_match('/^-?\d+$/D', $identifier) === 1);
+    }
+
+    private static function normalizeIntegerIdentifier(int|string $identifier): string
+    {
+        $value = (string) $identifier;
+        $negative = str_starts_with($value, '-');
+        $digits = ltrim($negative ? substr($value, 1) : $value, '0');
+        if ($digits === '') {
+            return '0';
+        }
+
+        return ($negative ? '-' : '').$digits;
+    }
+
+    private static function compareIdentifierValues(mixed $left, mixed $right): int
+    {
+        if (self::isIntegerIdentifier($left) && self::isIntegerIdentifier($right)) {
+            $left = self::normalizeIntegerIdentifier($left);
+            $right = self::normalizeIntegerIdentifier($right);
+            $leftNegative = str_starts_with($left, '-');
+            $rightNegative = str_starts_with($right, '-');
+            if ($leftNegative !== $rightNegative) {
+                return $leftNegative ? -1 : 1;
+            }
+
+            $leftDigits = $leftNegative ? substr($left, 1) : $left;
+            $rightDigits = $rightNegative ? substr($right, 1) : $right;
+            $comparison = strlen($leftDigits) <=> strlen($rightDigits) ?: strcmp($leftDigits, $rightDigits);
+
+            return $leftNegative ? -$comparison : $comparison;
+        }
+
+        return strcmp((string) $left, (string) $right);
+    }
+
+    /** @return list<mixed> */
+    private static function identifierTuple(Record $record): array
+    {
+        $identifier = [];
+        foreach ($record->identifierColumns as $column) {
+            if (!array_key_exists($column, $record->columns)) {
+                return [];
+            }
+            $identifier[] = $record->columns[$column];
+        }
+
+        return $identifier;
     }
 
     private function invalidateOrdering(): void

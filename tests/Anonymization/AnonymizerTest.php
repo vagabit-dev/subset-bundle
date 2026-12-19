@@ -14,6 +14,7 @@ use Vagabit\SubsetBundle\Anonymization\AnonymizationContext;
 use Vagabit\SubsetBundle\Anonymization\Anonymizer;
 use Vagabit\SubsetBundle\Anonymization\FieldAnonymizerInterface;
 use Vagabit\SubsetBundle\Config\DumpConfig;
+use Vagabit\SubsetBundle\Config\EntitySelection;
 use Vagabit\SubsetBundle\Dumper\GraphCollector;
 use Vagabit\SubsetBundle\Dumper\MappingAccessor;
 use Vagabit\SubsetBundle\Dumper\Record;
@@ -68,6 +69,29 @@ final class AnonymizerTest extends TestCase
         self::assertSame('Exampleland', $records['addresses'][0]->columns['street']);
         self::assertSame('country-'.$this->entityId($country).'-Exampleland', $records['countries'][0]->columns['name']);
         self::assertNull($records['single_table_items'][0]->columns['name']);
+    }
+
+    public function testRecordFingerprintAndVersionAreCapturedBeforeAnonymization(): void
+    {
+        [, $address] = $this->persistAddressGraph();
+        $this->entityManager->persist(new UserAccount('alice@example.test', $address));
+        $this->entityManager->flush();
+
+        $plainRecords = $this->collect(new DumpConfig('plain-fingerprint', entities: [UserAccount::class]));
+        $anonymizedRecords = $this->collect(new DumpConfig(
+            'anonymized-fingerprint',
+            entities: [new EntitySelection(UserAccount::class, changeDetection: 'both', versionField: 'email')],
+            anonymization: [
+                'entities' => [UserAccount::class => ['email' => ['strategy' => 'fixed', 'value' => 'masked@example.test']]],
+            ],
+        ));
+
+        $plainUser = $plainRecords['user_accounts'][0];
+        $anonymizedUser = $anonymizedRecords['user_accounts'][0];
+        self::assertSame('alice@example.test', $plainUser->columns['email']);
+        self::assertSame('masked@example.test', $anonymizedUser->columns['email']);
+        self::assertSame($plainUser->fingerprint, $anonymizedUser->fingerprint);
+        self::assertSame('alice@example.test', $anonymizedUser->version);
     }
 
     public function testHmacIsDeterministicTruncatedAndKeepsNullValuesNull(): void

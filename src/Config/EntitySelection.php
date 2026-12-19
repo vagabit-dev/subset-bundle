@@ -16,6 +16,8 @@ final class EntitySelection
         public readonly ?string $selector = null,
         public readonly array $selectorOptions = [],
         public readonly array $referencing = [],
+        public readonly string $changeDetection = 'hash',
+        public readonly ?string $versionField = null,
     ) {
         if ($class === '') {
             throw new \InvalidArgumentException('An entity class name cannot be empty.');
@@ -28,6 +30,15 @@ final class EntitySelection
         }
         if ($selector === '') {
             throw new \InvalidArgumentException('An ID selector cannot be empty.');
+        }
+        if (!in_array($changeDetection, ['hash', 'timestamp', 'both'], true)) {
+            throw new \InvalidArgumentException(sprintf('Unknown change-detection strategy "%s".', $changeDetection));
+        }
+        if ($versionField === '') {
+            throw new \InvalidArgumentException('A version field cannot be empty.');
+        }
+        if ($changeDetection !== 'hash' && $versionField === null) {
+            throw new \InvalidArgumentException(sprintf('The "%s" change-detection strategy requires a version field.', $changeDetection));
         }
         foreach ($referencing as $referencingSelection) {
             if (!$referencingSelection instanceof ReferencingSelection) {
@@ -61,6 +72,8 @@ final class EntitySelection
             isset($selection['selector']) ? (string) $selection['selector'] : null,
             (array) ($selection['selector_options'] ?? []),
             $referencing,
+            (string) ($selection['change_detection'] ?? 'hash'),
+            isset($selection['version_field']) ? (string) $selection['version_field'] : null,
         );
     }
 }

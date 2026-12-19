@@ -46,6 +46,8 @@ final class AdHocDumpFactory
             $base->options,
             $base->anonymization,
             $base->formats === [] ? null : $base->formats,
+            $base->tables,
+            $base->incrementalDefaultMode,
         );
     }
 
@@ -66,6 +68,8 @@ final class AdHocDumpFactory
             $dump->options->withAutodiscovery($enabled, $depth, $depthSet, $exclude),
             $dump->anonymization,
             $dump->formats === [] ? null : $dump->formats,
+            $dump->tables,
+            $dump->incrementalDefaultMode,
         );
     }
 }

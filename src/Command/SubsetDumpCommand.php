@@ -18,6 +18,9 @@ use Vagabit\SubsetBundle\Dumper\DeleteResult;
 use Vagabit\SubsetBundle\Dumper\DiscoveryReport;
 use Vagabit\SubsetBundle\Dumper\SubsetDeleter;
 use Vagabit\SubsetBundle\Dumper\SubsetDumper;
+use Vagabit\SubsetBundle\Incremental\ChangeSet;
+use Vagabit\SubsetBundle\Incremental\ChangeStatus;
+use Vagabit\SubsetBundle\Incremental\IncrementalMode;
 use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 use Vagabit\SubsetBundle\Selection\IdListParser;
 
@@ -41,6 +44,8 @@ final class SubsetDumpCommand extends Command
             ->addArgument('dumps', InputArgument::IS_ARRAY | InputArgument::OPTIONAL, 'Dump names (omit to run all configured dumps).')
             ->addOption('output-dir', null, InputOption::VALUE_REQUIRED, 'Override the output directory for this invocation.')
             ->addOption('format', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Override export formats (repeat the option or separate formats with commas).')
+            ->addOption('header', null, InputOption::VALUE_REQUIRED, 'Override SQL header mode: "none", "simple" or "rich".')
+            ->addOption('deterministic', null, InputOption::VALUE_NEGATABLE, 'Enable or disable canonical record ordering.')
             ->addOption('list', null, InputOption::VALUE_NONE, 'List configured dumps without creating them.')
             ->addOption('check-cycles', null, InputOption::VALUE_NONE, 'Check the selected dumps for unresolvable non-nullable dependency cycles without writing any file.')
             ->addOption('delete', null, InputOption::VALUE_NONE, 'Delete the selected subset instead of exporting it.')
@@ -56,6 +61,9 @@ final class SubsetDumpCommand extends Command
             ->addOption('autodiscovery-depth', null, InputOption::VALUE_REQUIRED, 'Set reverse discovery depth; use "null" or "unlimited" for no limit.')
             ->addOption('autodiscovery-exclude', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Exclude entity classes from reverse discovery (repeat or comma-separate values).')
             ->addOption('summary', null, InputOption::VALUE_NONE, 'Collect and summarize the selected subset without writing files.')
+            ->addOption('incremental', null, InputOption::VALUE_OPTIONAL, 'Export changes (new, changes, or report); without a value, defaults to changes.')
+            ->addOption('no-manifest-update', null, InputOption::VALUE_NONE, 'Do not update incremental manifest state after this dump.')
+            ->addOption('incremental-reset', null, InputOption::VALUE_NONE, 'Ignore the previous manifest and treat every current record as new.')
             ->addOption('profile', null, InputOption::VALUE_NONE, 'Report phase timings, SQL query counts, and memory usage.');
     }
 
@@ -91,23 +99,45 @@ final class SubsetDumpCommand extends Command
         $summary = (bool) $input->getOption('summary');
         $autodiscovery = (bool) $input->getOption('autodiscovery');
         $noAutodiscovery = (bool) $input->getOption('no-autodiscovery');
+        $incrementalValue = $input->getOption('incremental');
+        $incrementalRequested = $input->hasParameterOption('--incremental') || ($incrementalValue !== null && $incrementalValue !== false);
+        $incrementalMode = null;
+        if ($incrementalRequested) {
+            $mode = is_string($incrementalValue) && trim($incrementalValue) !== '' ? trim($incrementalValue) : 'changes';
+            $incrementalMode = IncrementalMode::tryFrom($mode);
+            if ($incrementalMode === null) {
+                $io->error(sprintf('Invalid incremental mode "%s". Supported modes: changes, new, report.', $mode));
+
+                return Command::FAILURE;
+            }
+        }
+        $noManifestUpdate = (bool) $input->getOption('no-manifest-update');
+        $incrementalReset = (bool) $input->getOption('incremental-reset');
+        $list = (bool) $input->getOption('list');
+        $checkCycles = (bool) $input->getOption('check-cycles');
         if (($input->getOption('disable-foreign-keys') && !$delete)
             || ($input->getOption('force') && !$delete)
+            || ($input->getOption('header') !== null && ($delete || $summary || $list || $checkCycles))
+            || ($input->getOption('deterministic') !== null && ($delete || $summary || $list || $checkCycles))
             || ($delete && ($input->getOption('output-dir') || $input->getOption('format') !== [] || $input->getOption('schema') || $input->getOption('involved-schema') || $input->getOption('check-cycles')))
             || (!$delete && $input->getOption('check-cycles') && $input->getOption('dry-run'))
-            || ($input->getOption('list') && ($delete || $input->getOption('dry-run') || $input->getOption('force') || $input->getOption('disable-foreign-keys') || $entityClass !== null || $idsOption !== null || $autodiscovery || $noAutodiscovery || $input->getOption('autodiscovery-depth') !== null || $input->getOption('autodiscovery-exclude') !== []))
+            || ($incrementalRequested && ($delete || $summary || $checkCycles || $list))
+            || ($incrementalReset && !$incrementalRequested)
+            || ($delete && ($noManifestUpdate || $incrementalReset))
+            || ($checkCycles && ($noManifestUpdate || $incrementalReset))
+            || ($list && ($delete || $input->getOption('dry-run') || $input->getOption('force') || $input->getOption('disable-foreign-keys') || $entityClass !== null || $idsOption !== null || $autodiscovery || $noAutodiscovery || $input->getOption('autodiscovery-depth') !== null || $input->getOption('autodiscovery-exclude') !== [] || $incrementalRequested || $noManifestUpdate || $incrementalReset))
             || ($idsOption !== null && $entityClass === null)
             || ($entityClass !== null && $idsOption === null)
             || ($entityClass !== null && count($argumentNames) > 1)
             || ($autodiscovery && $noAutodiscovery)
-            || ($summary && ($delete || $input->getOption('dry-run') || $input->getOption('format') !== [] || $input->getOption('output-dir') !== null || $input->getOption('schema') || $input->getOption('involved-schema') || $input->getOption('check-cycles') || $input->getOption('list')))) {
+            || ($summary && ($delete || $input->getOption('dry-run') || $input->getOption('format') !== [] || $input->getOption('output-dir') !== null || $input->getOption('schema') || $input->getOption('involved-schema') || $checkCycles || $list || $incrementalRequested || $noManifestUpdate || $incrementalReset))) {
             $io->error('The selected options cannot be used together.');
 
             return Command::FAILURE;
         }
 
         $all = $this->dumpRegistry->all();
-        if ($input->getOption('list')) {
+        if ($list) {
             if ($all === []) {
                 $io->comment('No subset dumps are configured.');
             } else {
@@ -155,13 +185,28 @@ final class SubsetDumpCommand extends Command
                     $dumps[$index] = $this->adHocDumpFactory->applyOverrides($dump, $enabled, $depth, $depthSet, $exclude);
                 }
             }
+            $header = $input->getOption('header');
+            if ($header !== null) {
+                if (!is_string($header)) {
+                    throw new \InvalidArgumentException('The --header option must be "none", "simple", or "rich".');
+                }
+                foreach ($dumps as $index => $dump) {
+                    $dumps[$index] = $dump->withHeader($header);
+                }
+            }
+            $deterministicOrder = $input->getOption('deterministic');
+            if ($deterministicOrder !== null) {
+                foreach ($dumps as $index => $dump) {
+                    $dumps[$index] = $dump->withDeterministicOrder($deterministicOrder);
+                }
+            }
         } catch (\Throwable $exception) {
             $io->error($exception->getMessage());
 
             return Command::FAILURE;
         }
 
-        if ($input->getOption('check-cycles')) {
+        if ($checkCycles) {
             $status = $this->checkCycles($io, $dumps);
             if ($profile && !$output->isQuiet()) {
                 $this->renderProfile($io);
@@ -220,17 +265,35 @@ final class SubsetDumpCommand extends Command
                     continue;
                 }
 
-                $io->text(sprintf('Creating dump "%s"...', $dump->name));
-                $result = $input->getOption('dry-run')
-                    ? $this->subsetDumper->dump($dump, $input->getOption('output-dir') ?: null, new ConsoleProgressListener($output), $schema, $formats, true)
-                    : $this->subsetDumper->dump($dump, $input->getOption('output-dir') ?: null, new ConsoleProgressListener($output), $schema, $formats);
+                $mode = $incrementalMode ?? ($dump->incrementalDefaultMode === null ? null : IncrementalMode::from($dump->incrementalDefaultMode));
+                if ($mode === null) {
+                    $io->text(sprintf('Creating dump "%s"...', $dump->name));
+                } else {
+                    $io->text(sprintf('Analyzing dump "%s" in %s mode...', $dump->name, $mode->value));
+                }
+                $result = $this->subsetDumper->dump(
+                    $dump,
+                    $input->getOption('output-dir') ?: null,
+                    new ConsoleProgressListener($output),
+                    $schema,
+                    $formats,
+                    (bool) $input->getOption('dry-run'),
+                    $mode,
+                    !$noManifestUpdate,
+                    $incrementalReset,
+                );
                 $results[] = $result;
-                $message = $result->dryRun
-                    ? sprintf('Dry run: collected %d records for "%s"; no files were written.', $result->recordCount, $result->dump)
-                    : sprintf('Wrote %d records for "%s" to %s.', $result->recordCount, $result->dump, $this->formatOutputs($result->outputs));
+                $message = $result->changes !== null && $mode === IncrementalMode::Report
+                    ? sprintf('Reported changes for "%s"; no delta dump was written.', $result->dump)
+                    : ($result->dryRun
+                        ? sprintf('Dry run: collected %d records for "%s"; no export dump was written.', $result->recordCount, $result->dump)
+                        : sprintf('Wrote %d records for "%s" to %s.', $result->recordCount, $result->dump, $this->formatOutputs($result->outputs)));
                 $io->success($message);
                 foreach ($result->warnings as $warning) {
                     $io->warning($warning);
+                }
+                if ($result->changes !== null) {
+                    $this->renderChanges($io, $result->dump, $result->changes, $output);
                 }
             }
 
@@ -255,6 +318,9 @@ final class SubsetDumpCommand extends Command
                             $io->text(sprintf('Subset "%s" deleted (%d rows).', $result->dump, $result->deletedRows));
                         }
 
+                        continue;
+                    }
+                    if ($result->changes !== null) {
                         continue;
                     }
                     if (!$result->dryRun) {
@@ -391,7 +457,7 @@ final class SubsetDumpCommand extends Command
         foreach ($report->countsByEntity as $entity => $count) {
             $entityRows[] = [$entity, $count];
         }
-        $io->table(['Entity', 'Count'], $entityRows);
+        $io->table(['Entity / table', 'Count'], $entityRows);
 
         $depthRows = [];
         foreach ($report->countsByDepth as $depth => $counts) {
@@ -431,6 +497,35 @@ final class SubsetDumpCommand extends Command
             $report->maxDepthReached,
             $report->levels,
         ));
+    }
+
+    private function renderChanges(SymfonyStyle $io, string $dump, ChangeSet $changes, OutputInterface $output): void
+    {
+        $io->section(sprintf('Changes: %s', $dump));
+        $rows = [];
+        foreach ($changes->countsByEntity as $entity => $counts) {
+            $rows[] = [
+                $entity,
+                $counts[ChangeStatus::New->value],
+                $counts[ChangeStatus::Modified->value],
+                $counts[ChangeStatus::Unchanged->value],
+                $counts[ChangeStatus::Gone->value],
+            ];
+        }
+        $io->table(['Entity / table', 'New', 'Modified', 'Unchanged', 'Gone'], $rows);
+
+        if (!$output->isVerbose()) {
+            return;
+        }
+
+        foreach ($changes->keysByEntity as $entity => $keysByStatus) {
+            foreach (ChangeStatus::cases() as $status) {
+                $keys = $keysByStatus[$status->value];
+                if ($keys !== []) {
+                    $io->text(sprintf('%s %s: %s', ucfirst($status->value), $entity, implode(', ', $keys)));
+                }
+            }
+        }
     }
 
     /** @param list<DumpConfig> $dumps */

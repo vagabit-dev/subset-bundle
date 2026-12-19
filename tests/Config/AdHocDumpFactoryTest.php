@@ -47,6 +47,7 @@ final class AdHocDumpFactoryTest extends TestCase
             options: new DumpOptions(autodiscovery: true, autodiscoveryDepth: 4),
             anonymization: ['secret' => 'dump-secret'],
             format: ['sql', 'csv'],
+            tables: ['migration_versions'],
         );
 
         $dump = (new AdHocDumpFactory())->create('App\\Entity\\NewRoot', ['8'], $base);
@@ -57,6 +58,7 @@ final class AdHocDumpFactoryTest extends TestCase
         self::assertSame(['8'], $dump->entities[0]->ids);
         self::assertSame('/configured/output', $dump->outputDirectory);
         self::assertSame(['sql', 'csv'], $dump->formats);
+        self::assertSame('migration_versions', $dump->tables[0]->table);
         self::assertSame($base->options, $dump->options);
         self::assertSame($base->anonymization, $dump->anonymization);
     }
@@ -71,6 +73,7 @@ final class AdHocDumpFactoryTest extends TestCase
             options: new DumpOptions(autodiscovery: false, autodiscoveryDepth: 4, autodiscoveryExclude: ['App\\Entity\\Old']),
             anonymization: ['secret' => 'dump-secret'],
             format: ['sql', 'csv'],
+            tables: ['migration_versions'],
         );
 
         $dump = (new AdHocDumpFactory())->applyOverrides($base, true, null, true, ['App\\Entity\\New']);
@@ -80,6 +83,7 @@ final class AdHocDumpFactoryTest extends TestCase
         self::assertSame(['App\\Entity\\New'], $dump->options->autodiscoveryExclude);
         self::assertSame('/configured/output', $dump->outputDirectory);
         self::assertSame(['sql', 'csv'], $dump->formats);
+        self::assertSame('migration_versions', $dump->tables[0]->table);
         self::assertSame($base->anonymization, $dump->anonymization);
     }
 }

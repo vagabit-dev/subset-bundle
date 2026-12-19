@@ -6,6 +6,10 @@ namespace Vagabit\SubsetBundle\Config;
 
 final class DumpOptions
 {
+    public const HEADER_NONE = 'none';
+    public const HEADER_SIMPLE = 'simple';
+    public const HEADER_RICH = 'rich';
+
     public const FOLLOW_MANY_TO_MANY_OWNING = 'owning';
     public const FOLLOW_MANY_TO_MANY_BOTH = 'both';
     public const FOLLOW_MANY_TO_MANY_NONE = 'none';
@@ -28,7 +32,15 @@ final class DumpOptions
         public readonly ?int $autodiscoveryDepth = 1,
         /** @var list<class-string> */
         public readonly array $autodiscoveryExclude = [],
+        public readonly bool $includeUnmappedTables = false,
+        /** @var list<string> */
+        public readonly array $unmappedTablesExclude = [],
+        public readonly string $header = self::HEADER_SIMPLE,
+        public readonly bool $deterministicOrder = true,
     ) {
+        if (!in_array($header, [self::HEADER_NONE, self::HEADER_SIMPLE, self::HEADER_RICH], true)) {
+            throw new \InvalidArgumentException(sprintf('Invalid header mode "%s"; expected "none", "simple", or "rich".', $header));
+        }
         $mode = $followManyToManyMode ?? ($followManyToMany ? self::FOLLOW_MANY_TO_MANY_BOTH : self::FOLLOW_MANY_TO_MANY_NONE);
         if (!in_array($mode, [self::FOLLOW_MANY_TO_MANY_OWNING, self::FOLLOW_MANY_TO_MANY_BOTH, self::FOLLOW_MANY_TO_MANY_NONE], true)) {
             throw new \InvalidArgumentException(sprintf('Invalid follow_many_to_many mode "%s".', $mode));
@@ -48,6 +60,14 @@ final class DumpOptions
         foreach ($autodiscoveryExclude as $class) {
             if (!is_string($class) || trim($class) === '') {
                 throw new \InvalidArgumentException('The autodiscovery_exclude option must be a list of non-empty class names.');
+            }
+        }
+        if (!array_is_list($unmappedTablesExclude)) {
+            throw new \InvalidArgumentException('The unmapped_tables_exclude option must be a list of non-empty table names.');
+        }
+        foreach ($unmappedTablesExclude as $table) {
+            if (!is_string($table) || trim($table) === '') {
+                throw new \InvalidArgumentException('The unmapped_tables_exclude option must be a list of non-empty table names.');
             }
         }
 
@@ -92,6 +112,26 @@ final class DumpOptions
             throw new \InvalidArgumentException('The autodiscovery_exclude option must be a list of non-empty class names.');
         }
 
+        $includeUnmappedTables = $options['include_unmapped_tables'] ?? false;
+        if (!is_bool($includeUnmappedTables)) {
+            throw new \InvalidArgumentException('The include_unmapped_tables option must be a boolean.');
+        }
+
+        $unmappedTablesExclude = $options['unmapped_tables_exclude'] ?? [];
+        if (!is_array($unmappedTablesExclude)) {
+            throw new \InvalidArgumentException('The unmapped_tables_exclude option must be a list of non-empty table names.');
+        }
+
+        $header = $options['header'] ?? self::HEADER_SIMPLE;
+        if (!is_string($header)) {
+            throw new \InvalidArgumentException('The header option must be "none", "simple", or "rich".');
+        }
+
+        $deterministicOrder = $options['deterministic_order'] ?? true;
+        if (!is_bool($deterministicOrder)) {
+            throw new \InvalidArgumentException('The deterministic_order option must be a boolean.');
+        }
+
         return new self(
             (bool) ($options['disable_foreign_keys'] ?? true),
             $mode !== self::FOLLOW_MANY_TO_MANY_NONE,
@@ -104,6 +144,10 @@ final class DumpOptions
             $autodiscovery,
             $autodiscoveryDepth,
             $autodiscoveryExclude,
+            $includeUnmappedTables,
+            $unmappedTablesExclude,
+            $header,
+            $deterministicOrder,
         );
     }
 
@@ -122,6 +166,52 @@ final class DumpOptions
             $enabled ?? $this->autodiscovery,
             $depthSet ? $depth : $this->autodiscoveryDepth,
             $exclude ?? $this->autodiscoveryExclude,
+            $this->includeUnmappedTables,
+            $this->unmappedTablesExclude,
+            $this->header,
+            $this->deterministicOrder,
+        );
+    }
+
+    public function withHeader(string $header): self
+    {
+        return new self(
+            $this->disableForeignKeys,
+            $this->followManyToMany,
+            $this->resetSequences,
+            $this->transaction,
+            $this->maxRecords,
+            $this->followManyToManyMode,
+            $this->dumpUnmappedColumns,
+            $this->insertBatchSize,
+            $this->autodiscovery,
+            $this->autodiscoveryDepth,
+            $this->autodiscoveryExclude,
+            $this->includeUnmappedTables,
+            $this->unmappedTablesExclude,
+            $header,
+            $this->deterministicOrder,
+        );
+    }
+
+    public function withDeterministicOrder(bool $deterministicOrder): self
+    {
+        return new self(
+            $this->disableForeignKeys,
+            $this->followManyToMany,
+            $this->resetSequences,
+            $this->transaction,
+            $this->maxRecords,
+            $this->followManyToManyMode,
+            $this->dumpUnmappedColumns,
+            $this->insertBatchSize,
+            $this->autodiscovery,
+            $this->autodiscoveryDepth,
+            $this->autodiscoveryExclude,
+            $this->includeUnmappedTables,
+            $this->unmappedTablesExclude,
+            $this->header,
+            $deterministicOrder,
         );
     }
 
@@ -143,6 +233,10 @@ final class DumpOptions
             'autodiscovery' => $this->autodiscovery,
             'autodiscovery_depth' => $this->autodiscoveryDepth,
             'autodiscovery_exclude' => $this->autodiscoveryExclude,
+            'include_unmapped_tables' => $this->includeUnmappedTables,
+            'unmapped_tables_exclude' => $this->unmappedTablesExclude,
+            'header' => $this->header,
+            'deterministic_order' => $this->deterministicOrder,
         ];
     }
 }

@@ -8,10 +8,23 @@ use Vagabit\SubsetBundle\Dumper\Record;
 
 final class CsvDumpExporter extends AbstractTableDumpExporter
 {
-    /** @var resource|null */
-    private $handle = null;
+    /** @var array<string, resource> */
+    private array $handles = [];
+
+    /** @var array<string, string> */
+    private array $filePaths = [];
 
     private string $currentFile = '';
+
+    private string $currentTable = '';
+
+    private ?ExportContext $currentContext = null;
+
+    /** @var list<string> */
+    private array $currentColumns = [];
+
+    /** @var array<string, true> */
+    private array $updateKeys = [];
 
     /** @var array<string, true> */
     private array $usedFileNames = [];
@@ -40,41 +53,54 @@ final class CsvDumpExporter extends AbstractTableDumpExporter
     protected function begin(ExportContext $context): void
     {
         $this->usedFileNames = [];
+        $this->updateKeys = $context->updateKeys;
+        $this->currentContext = $context;
     }
 
     protected function beginTable(TableInfo $table, ExportContext $context): void
     {
-        $fileName = $this->fileName($table->name);
-        $this->currentFile = rtrim($context->outputPath, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$fileName;
-        $this->handle = $this->openFile($this->currentFile, 'Unable to write CSV dump to "%s".');
-        try {
-            $this->writeCsvRow($table->columns);
-        } catch (\Throwable $exception) {
-            $this->closeFile($this->handle);
-            $this->handle = null;
-            throw $exception;
-        }
+        $this->currentTable = $table->name;
+        $this->currentColumns = $table->columns;
+        $this->handles = [];
+        $this->filePaths = [];
     }
 
     protected function writeRow(array $row, Record $record, TableInfo $table): void
     {
+        $isUpdate = isset($this->updateKeys[$record->key]);
+        $bucket = $isUpdate ? 'updates' : 'rows';
+        if (!isset($this->handles[$bucket])) {
+            $context = $this->currentContext();
+            $fileName = $this->fileName($this->currentTable, $isUpdate);
+            $this->currentFile = rtrim($context->outputPath, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$fileName;
+            $this->handles[$bucket] = $this->openFile($this->currentFile, 'Unable to write CSV dump to "%s".');
+            $this->filePaths[$bucket] = $this->currentFile;
+            $this->writeCsvRow($this->currentColumns, $this->handles[$bucket], $this->currentFile);
+        }
+
         $values = [];
         foreach ($table->columns as $column) {
             $values[] = $this->encodeValue($row[$column] ?? null, $table->isBinary($column));
         }
-        $this->writeCsvRow($values);
+        $this->currentFile = $this->filePaths[$bucket];
+        $this->writeCsvRow($values, $this->handles[$bucket], $this->currentFile);
     }
 
     protected function endTable(TableInfo $table): void
     {
-        if (is_resource($this->handle)) {
-            $this->closeFile($this->handle);
+        foreach ($this->handles as $handle) {
+            if (is_resource($handle)) {
+                $this->closeFile($handle);
+            }
         }
-        $this->handle = null;
+        $this->handles = [];
+        $this->filePaths = [];
         $this->currentFile = '';
+        $this->currentTable = '';
+        $this->currentColumns = [];
     }
 
-    private function fileName(string $table): string
+    private function fileName(string $table, bool $updates): string
     {
         $base = preg_replace('/[^A-Za-z0-9._-]+/', '_', $table) ?? '';
         $base = trim($base, '._-');
@@ -82,10 +108,11 @@ final class CsvDumpExporter extends AbstractTableDumpExporter
             $base = 'table';
         }
 
-        $fileName = $base.'.csv';
+        $fileSuffix = $updates ? '.updates.csv' : '.csv';
+        $fileName = $base.$fileSuffix;
         $suffix = 2;
         while (isset($this->usedFileNames[strtolower($fileName)])) {
-            $fileName = $base.'-'.$suffix.'.csv';
+            $fileName = $base.'-'.$suffix.$fileSuffix;
             ++$suffix;
         }
         $this->usedFileNames[strtolower($fileName)] = true;
@@ -93,12 +120,27 @@ final class CsvDumpExporter extends AbstractTableDumpExporter
         return $fileName;
     }
 
-    /** @param list<string> $row */
-    private function writeCsvRow(array $row): void
+    /** @param list<string> $row @param resource $handle */
+    private function writeCsvRow(array $row, $handle, string $file): void
     {
-        if (!is_resource($this->handle) || fputcsv($this->handle, $row, ',', '"', '') === false) {
-            throw new \RuntimeException(sprintf('Unable to write CSV dump to "%s".', $this->currentFile));
+        if (!is_resource($handle) || fputcsv($handle, $row, ',', '"', '') === false) {
+            throw new \RuntimeException(sprintf('Unable to write CSV dump to "%s".', $file));
         }
+    }
+
+    private function currentContext(): ExportContext
+    {
+        if ($this->currentContext === null) {
+            throw new \LogicException('The CSV exporter has no active export context.');
+        }
+
+        return $this->currentContext;
+    }
+
+    protected function end(ExportContext $context): void
+    {
+        $this->currentContext = null;
+        $this->updateKeys = [];
     }
 
     private function encodeValue(mixed $value, bool $binary): string

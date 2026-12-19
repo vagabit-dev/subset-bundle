@@ -27,6 +27,8 @@ final class DumpRegistry
                 $dump['options'] ?? null,
                 $dump['anonymization'] ?? null,
                 $dump['format'] ?? null,
+                $dump['tables'] ?? [],
+                $dump['incremental_default_mode'] ?? null,
             ));
         }
 

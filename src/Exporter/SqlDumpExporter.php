@@ -37,6 +37,7 @@ final class SqlDumpExporter implements DumpExporterInterface
             SubsetDumper::SCHEMA_FULL => $this->schemaWriter->createStatements(
                 $context->entityManager,
                 includeUnmappedColumns: $context->dump->options->dumpUnmappedColumns,
+                graph: $graph,
             ),
             SubsetDumper::SCHEMA_INVOLVED => $this->schemaWriter->createStatements(
                 $context->entityManager,
@@ -69,6 +70,7 @@ final class SqlDumpExporter implements DumpExporterInterface
                     $context->dump->options,
                     $schemaStatements,
                     $context->metadata,
+                    $context->updateKeys,
                 );
             } catch (\RuntimeException $exception) {
                 throw new \RuntimeException(sprintf('Unable to write SQL dump to "%s".', $context->outputPath), 0, $exception);

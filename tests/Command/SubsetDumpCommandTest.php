@@ -7,6 +7,7 @@ namespace Vagabit\SubsetBundle\Tests\Command;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use Vagabit\SubsetBundle\Command\SubsetDumpCommand;
 use Vagabit\SubsetBundle\Config\AdHocDumpFactory;
@@ -20,6 +21,9 @@ use Vagabit\SubsetBundle\Dumper\DumpProgressListenerInterface;
 use Vagabit\SubsetBundle\Dumper\GraphCollector;
 use Vagabit\SubsetBundle\Dumper\SubsetDeleter;
 use Vagabit\SubsetBundle\Dumper\SubsetDumper;
+use Vagabit\SubsetBundle\Incremental\ChangeSet;
+use Vagabit\SubsetBundle\Incremental\ChangeStatus;
+use Vagabit\SubsetBundle\Incremental\IncrementalMode;
 use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 use Vagabit\SubsetBundle\Selection\IdListParser;
 use Vagabit\SubsetBundle\Dumper\SqlWriter;
@@ -94,11 +98,84 @@ final class SubsetDumpCommandTest extends TestCase
         $dumper = $this->createMock(SubsetDumper::class);
         $dumper->expects(self::once())
             ->method('dump')
-            ->with(self::isInstanceOf(DumpConfig::class), '/tmp/override', self::isInstanceOf(DumpProgressListenerInterface::class), null)
+            ->with(self::isInstanceOf(DumpConfig::class), '/tmp/override', self::isInstanceOf(DumpProgressListenerInterface::class), null, null, false, null, true, false)
             ->willReturn(new DumpResult('only', '/tmp/override/only.sql', 3));
 
         $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
         self::assertSame(0, $tester->execute(['dumps' => ['only'], '--output-dir' => '/tmp/override']));
+    }
+
+    public function testHeaderOptionOverridesDumpConfiguration(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp'),
+        ]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->willReturnCallback(static function (DumpConfig $dump): DumpResult {
+                self::assertSame(DumpOptions::HEADER_RICH, $dump->options->header);
+
+                return new DumpResult($dump->name, '/tmp/only.sql', 1);
+            });
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+        self::assertSame(0, $tester->execute(['dumps' => ['only'], '--header' => 'rich']));
+    }
+
+    public function testNoDeterministicOptionOverridesDumpConfiguration(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp', options: new DumpOptions(deterministicOrder: true)),
+        ]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->willReturnCallback(static function (DumpConfig $dump): DumpResult {
+                self::assertFalse($dump->options->deterministicOrder);
+
+                return new DumpResult($dump->name, '/tmp/only.sql', 1);
+            });
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+        self::assertSame(0, $tester->execute(['dumps' => ['only'], '--no-deterministic' => true]));
+    }
+
+    public function testRejectsDeterministicOptionWithDelete(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp'),
+        ]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+        self::assertSame(1, $tester->execute(['dumps' => ['only'], '--no-deterministic' => true, '--delete' => true]));
+        self::assertStringContainsString('cannot be used together', $tester->getDisplay());
+    }
+
+    public function testRejectsInvalidHeaderMode(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp'),
+        ]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+        self::assertSame(1, $tester->execute(['dumps' => ['only'], '--header' => 'verbose']));
+        self::assertStringContainsString('Invalid header mode', $tester->getDisplay());
+    }
+
+    public function testRejectsHeaderOptionWithDelete(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\One'], outputDirectory: '/tmp'),
+        ]);
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $this->createMock(SubsetDumper::class)));
+
+        self::assertSame(1, $tester->execute(['dumps' => ['only'], '--header' => 'none', '--delete' => true]));
+        self::assertStringContainsString('cannot be used together', $tester->getDisplay());
     }
 
     public function testSchemaOptionPassesFullMode(): void
@@ -114,6 +191,11 @@ final class SubsetDumpCommandTest extends TestCase
                 null,
                 self::isInstanceOf(DumpProgressListenerInterface::class),
                 SubsetDumper::SCHEMA_FULL,
+                null,
+                false,
+                null,
+                true,
+                false,
             )
             ->willReturn(new DumpResult('only', '/tmp/only.sql', 1));
 
@@ -134,6 +216,11 @@ final class SubsetDumpCommandTest extends TestCase
                 null,
                 self::isInstanceOf(DumpProgressListenerInterface::class),
                 SubsetDumper::SCHEMA_INVOLVED,
+                null,
+                false,
+                null,
+                true,
+                false,
             )
             ->willReturn(new DumpResult('only', '/tmp/only.sql', 1));
 
@@ -155,6 +242,10 @@ final class SubsetDumpCommandTest extends TestCase
                 self::isInstanceOf(DumpProgressListenerInterface::class),
                 null,
                 ['csv'],
+                false,
+                null,
+                true,
+                false,
             )
             ->willReturn(new DumpResult('only', '/tmp/only', 1, format: 'csv'));
 
@@ -176,6 +267,10 @@ final class SubsetDumpCommandTest extends TestCase
                 self::isInstanceOf(DumpProgressListenerInterface::class),
                 null,
                 ['sql', 'csv'],
+                false,
+                null,
+                true,
+                false,
             )
             ->willReturn(new DumpResult('only', '/tmp/only.sql', 1, outputs: [
                 'sql' => '/tmp/only.sql',
@@ -262,7 +357,7 @@ final class SubsetDumpCommandTest extends TestCase
 
         $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
         self::assertSame(0, $tester->execute(['dumps' => ['only'], '--dry-run' => true]));
-        self::assertStringContainsString('no files were written', $tester->getDisplay());
+        self::assertStringContainsString('no export dump was written', $tester->getDisplay());
     }
 
     public function testDeleteRejectsDumpOutputOptions(): void
@@ -303,7 +398,7 @@ final class SubsetDumpCommandTest extends TestCase
             'summary',
             '/tmp/summary.sql',
             3,
-            entityCounts: ['App\\Entity\\One' => 2],
+            entityCounts: ['App\\Entity\\One' => 2, 'table doctrine_migration_versions' => 1],
         ));
 
         $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
@@ -312,6 +407,7 @@ final class SubsetDumpCommandTest extends TestCase
         $display = $tester->getDisplay();
         self::assertStringContainsString('Summary', $display);
         self::assertStringContainsString('App\\Entity\\One', $display);
+        self::assertStringContainsString('table doctrine_migration_versions', $display);
         self::assertStringContainsString('2', $display);
         self::assertStringContainsString('/tmp/summary.sql', $display);
     }
@@ -499,7 +595,7 @@ final class SubsetDumpCommandTest extends TestCase
 
     public function testSummaryPrintsReportWithoutCallingDump(): void
     {
-        $dump = new DumpConfig('summary', entities: ['App\\Entity\\User']);
+        $dump = new DumpConfig('summary', tables: ['doctrine_migration_versions']);
         $registry = new DumpRegistry(['summary' => $dump]);
         $dumper = $this->createMock(SubsetDumper::class);
         $dumper->expects(self::never())->method('dump');
@@ -510,7 +606,7 @@ final class SubsetDumpCommandTest extends TestCase
                 3,
                 1,
                 2,
-                ['App\\Entity\\User' => 2],
+                ['App\\Entity\\User' => 2, 'table doctrine_migration_versions' => 1],
                 [0 => ['App\\Entity\\User' => 1], 1 => ['App\\Entity\\Order' => 1]],
                 [['class' => 'App\\Entity\\Order', 'field' => 'user', 'target' => 'App\\Entity\\User', 'rows' => 1, 'nullable' => false]],
                 [['class' => 'App\\Entity\\OrderLine', 'field' => 'order', 'target' => 'App\\Entity\\Order', 'rows' => 2, 'nullable' => true]],
@@ -523,8 +619,30 @@ final class SubsetDumpCommandTest extends TestCase
         self::assertStringContainsString('Discovered association', $display);
         self::assertStringContainsString('Cut off at depth limit', $display);
         self::assertStringContainsString('App\\Entity\\OrderLine::order', $display);
+        self::assertStringContainsString('table doctrine_migration_versions', $display);
         self::assertStringContainsString('Total records: 3', $display);
         self::assertStringContainsString('BFS levels: 2', $display);
+    }
+
+    public function testDumpAllowsOnlyTableSelectionsAndDisplaysTheirCounts(): void
+    {
+        $dump = new DumpConfig('tables-only', tables: ['doctrine_migration_versions']);
+        $registry = new DumpRegistry(['tables-only' => $dump]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->with($dump, null, self::isInstanceOf(DumpProgressListenerInterface::class), null, null, false, null, true, false)
+            ->willReturn(new DumpResult(
+                'tables-only',
+                '/tmp/tables-only.sql',
+                2,
+                entityCounts: ['table doctrine_migration_versions' => 2],
+            ));
+
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+        self::assertSame(0, $tester->execute(['dumps' => ['tables-only']]));
+        self::assertStringContainsString('table doctrine_migration_versions', $tester->getDisplay());
+        self::assertStringContainsString('Wrote 2 records', $tester->getDisplay());
     }
 
     public function testSummaryRejectsIncompatibleOptions(): void
@@ -537,6 +655,127 @@ final class SubsetDumpCommandTest extends TestCase
 
         self::assertSame(1, $tester->execute(['dumps' => ['only'], '--summary' => true, '--dry-run' => true]));
         self::assertStringContainsString('cannot be used together', $tester->getDisplay());
+    }
+
+    public function testBareIncrementalFlagDefaultsToChangesAndRendersVerboseKeys(): void
+    {
+        $registry = new DumpRegistry([
+            'only' => new DumpConfig('only', entities: ['App\\Entity\\Order'], outputDirectory: '/tmp'),
+        ]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->willReturnCallback(static function (
+                DumpConfig $dump,
+                ?string $outputDirectory,
+                ?DumpProgressListenerInterface $progress,
+                ?string $schema,
+                string|array|null $format,
+                bool $dryRun,
+                ?IncrementalMode $incremental,
+                bool $updateManifest,
+                bool $resetManifest,
+            ): DumpResult {
+                self::assertSame(IncrementalMode::Changes, $incremental);
+                self::assertTrue($updateManifest);
+                self::assertFalse($resetManifest);
+                $key = 'App\\Entity\\Order:42@orders';
+
+                return new DumpResult(
+                    $dump->name,
+                    '/tmp/only.sql',
+                    1,
+                    entityCounts: ['App\\Entity\\Order' => 1],
+                    outputs: ['sql' => '/tmp/only.sql'],
+                    changes: new ChangeSet([$key => ChangeStatus::New], [$key => 'App\\Entity\\Order']),
+                );
+            });
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+
+        self::assertSame(0, $tester->execute(
+            ['dumps' => ['only'], '--incremental' => null],
+            ['verbosity' => OutputInterface::VERBOSITY_VERBOSE],
+        ));
+        self::assertStringContainsString('Changes: only', $tester->getDisplay());
+        self::assertStringContainsString('Modified', $tester->getDisplay());
+        self::assertStringContainsString('App\\Entity\\Order:42@orders', $tester->getDisplay());
+    }
+
+    public function testModeFlagsAndPerDumpDefaultArePassedToDumper(): void
+    {
+        $dump = new DumpConfig('only', entities: ['App\\Entity\\Order'], outputDirectory: '/tmp');
+        $registry = new DumpRegistry(['only' => $dump]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->willReturnCallback(static function (
+                DumpConfig $dump,
+                ?string $outputDirectory,
+                ?DumpProgressListenerInterface $progress,
+                ?string $schema,
+                string|array|null $format,
+                bool $dryRun,
+                ?IncrementalMode $incremental,
+                bool $updateManifest,
+                bool $resetManifest,
+            ): DumpResult {
+                self::assertSame(IncrementalMode::New, $incremental);
+                self::assertTrue($dryRun);
+                self::assertFalse($updateManifest);
+                self::assertTrue($resetManifest);
+
+                return new DumpResult($dump->name, '/tmp/only.sql', 0, dryRun: true);
+            });
+        $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
+
+        self::assertSame(0, $tester->execute([
+            'dumps' => ['only'],
+            '--incremental' => 'new',
+            '--dry-run' => true,
+            '--no-manifest-update' => true,
+            '--incremental-reset' => true,
+        ]));
+
+        $defaultDump = new DumpConfig('default-mode', entities: ['App\\Entity\\Order'], incrementalDefaultMode: 'report');
+        $defaultDumper = $this->createMock(SubsetDumper::class);
+        $defaultDumper->expects(self::once())
+            ->method('dump')
+            ->willReturnCallback(static function (
+                DumpConfig $dump,
+                ?string $outputDirectory,
+                ?DumpProgressListenerInterface $progress,
+                ?string $schema,
+                string|array|null $format,
+                bool $dryRun,
+                ?IncrementalMode $incremental,
+            ): DumpResult {
+                self::assertSame(IncrementalMode::Report, $incremental);
+                return new DumpResult($dump->name, '/tmp/default-mode.sql', 0, changes: new ChangeSet([], []));
+            });
+        $defaultTester = new CommandTester(new SubsetDumpCommand(new DumpRegistry(['default-mode' => $defaultDump]), $defaultDumper));
+        self::assertSame(0, $defaultTester->execute(['dumps' => ['default-mode']]));
+        self::assertStringContainsString('Reported changes', $defaultTester->getDisplay());
+    }
+
+    public function testIncrementalRejectsInvalidModesAndConflictingOptions(): void
+    {
+        $registry = new DumpRegistry(['only' => new DumpConfig('only', entities: ['App\\Entity\\Order'])]);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+        $dumper->expects(self::never())->method('summarize');
+        $command = new SubsetDumpCommand($registry, $dumper);
+
+        foreach ([
+            ['dumps' => ['only'], '--incremental' => 'invalid'],
+            ['dumps' => ['only'], '--incremental' => 'new', '--delete' => true],
+            ['dumps' => ['only'], '--incremental' => 'report', '--summary' => true],
+            ['dumps' => ['only'], '--incremental' => null, '--check-cycles' => true],
+            ['--incremental' => null, '--list' => true],
+            ['dumps' => ['only'], '--incremental-reset' => true],
+        ] as $arguments) {
+            $tester = new CommandTester($command);
+            self::assertSame(1, $tester->execute($arguments));
+        }
     }
 
     public function testInvalidAutodiscoveryOverridesAreRejected(): void

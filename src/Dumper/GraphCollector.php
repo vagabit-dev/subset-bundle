@@ -14,6 +14,7 @@ use Vagabit\SubsetBundle\Anonymization\Anonymizer;
 use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Config\DumpOptions;
 use Vagabit\SubsetBundle\Config\EntitySelection;
+use Vagabit\SubsetBundle\Incremental\RecordFingerprinter;
 use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 use Vagabit\SubsetBundle\Selection\IdFileReader;
 use Vagabit\SubsetBundle\Selection\IdResolver;
@@ -165,7 +166,12 @@ final class GraphCollector
 
     private readonly IdResolver $idResolver;
     private readonly Anonymizer $anonymizer;
+    private readonly BatchedRowFetcher $batchedRowFetcher;
+    private readonly RecordFingerprinter $recordFingerprinter;
     private AnonymizationConfig $anonymization;
+
+    /** @var array<string, string> */
+    private array $versionFieldsByClass = [];
 
     public function __construct(
         private readonly MappingAccessor $mappingAccessor,
@@ -173,9 +179,12 @@ final class GraphCollector
         private readonly ?LoggerInterface $logger = null,
         ?Anonymizer $anonymizer = null,
         private readonly ?SubsetProfiler $profiler = null,
+        ?BatchedRowFetcher $batchedRowFetcher = null,
     ) {
         $this->idResolver = $idResolver ?? new IdResolver(new IdFileReader());
         $this->anonymizer = $anonymizer ?? new Anonymizer($mappingAccessor, $logger);
+        $this->batchedRowFetcher = $batchedRowFetcher ?? new BatchedRowFetcher();
+        $this->recordFingerprinter = new RecordFingerprinter();
     }
 
     public function collect(
@@ -196,7 +205,7 @@ final class GraphCollector
         bool $countCutOffs,
     ): DumpGraph {
         $this->entityManager = $entityManager;
-        $this->graph = new DumpGraph($this->logger);
+        $this->graph = new DumpGraph($this->logger, $dump->options->deterministicOrder);
         $this->entityTables = [];
         $this->visited = [];
         $this->followAssociationEntities = [];
@@ -216,6 +225,7 @@ final class GraphCollector
         // Every cache depends on the entity manager, which may change between calls.
         $this->entityKeys = new \WeakMap();
         $this->metadataByClass = [];
+        $this->versionFieldsByClass = [];
         $this->entityPlans = [];
         $this->associationPlans = [];
         $this->joinTablePlans = [];
@@ -319,6 +329,11 @@ final class GraphCollector
     private function selectEntities(EntitySelection $selection): iterable
     {
         $classes = $this->mappedClassesFor($selection->class);
+        if ($selection->versionField !== null) {
+            foreach ($classes as $class) {
+                $this->versionFieldsByClass[$class] ??= $selection->versionField;
+            }
+        }
         if (count($classes) === 1 && $classes[0] === $selection->class) {
             return $this->selectEntitiesOf($selection->class, $selection);
         }
@@ -341,6 +356,9 @@ final class GraphCollector
                 $selection->idsFile,
                 $selection->selector,
                 $selection->selectorOptions,
+                [],
+                $selection->changeDetection,
+                $selection->versionField,
             );
             foreach ($this->selectEntitiesOf($class, $classSelection) as $entity) {
                 $id = spl_object_id($entity);
@@ -1028,9 +1046,10 @@ final class GraphCollector
         $repository = $this->entityManager->getRepository($class);
         $metadata = $this->entityManager->getClassMetadata($class);
         $identifiers = $this->mappingAccessor->identifiers($metadata);
+        $orderBy = $selection->limit === null ? null : array_fill_keys($identifiers, 'ASC');
 
         if ($selection->ids === null && $selection->idsFile === null && $selection->selector === null) {
-            return $repository->findBy($selection->where, null, $selection->limit);
+            return $repository->findBy($selection->where, $orderBy, $selection->limit);
         }
 
         $ids = $this->idResolver->resolve($selection, $this->entityManager);
@@ -1042,7 +1061,7 @@ final class GraphCollector
             $matches = [];
             foreach (array_chunk($ids, 500) as $batch) {
                 $criteria = array_replace([$identifiers[0] => $batch], $selection->where);
-                foreach ($repository->findBy($criteria, null, $selection->limit === null ? null : $selection->limit - count($matches)) as $entity) {
+                foreach ($repository->findBy($criteria, $orderBy, $selection->limit === null ? null : $selection->limit - count($matches)) as $entity) {
                     $matches[] = $entity;
                 }
                 if ($selection->limit !== null && count($matches) >= $selection->limit) {
@@ -1126,7 +1145,7 @@ final class GraphCollector
                 }
                 $values[] = $criteria[$field];
             }
-            $key = $this->lookupKey($values);
+            $key = $this->batchedRowFetcher->lookupKey($values);
             if ($key === null) {
                 continue;
             }
@@ -1181,7 +1200,7 @@ final class GraphCollector
             foreach ($identifiers as $field) {
                 $values[] = $identifier[$field] ?? null;
             }
-            $key = $this->lookupKey($values);
+            $key = $this->batchedRowFetcher->lookupKey($values);
             if ($key === null || !isset($tuples[$key])) {
                 $hasUnmatchedEntity = true;
                 continue;
@@ -1366,7 +1385,13 @@ final class GraphCollector
 
         $rows = [];
         foreach ($groups as $group) {
-            $rows += $this->fetchMatchingRows($group['table'], $group['columns'], $group['valueSets']);
+            $rows += $this->batchedRowFetcher->fetchMatchingRows(
+                $this->entityManager->getConnection(),
+                $this->platform(),
+                $group['table'],
+                $group['columns'],
+                $group['valueSets'],
+            );
         }
 
         foreach ($pending as $index => [$entity, $metadata, $identifier, $entityKey]) {
@@ -1418,6 +1443,8 @@ final class GraphCollector
         foreach ($layout['unmappedColumns'] as $column) {
             unset($row[$column]);
         }
+        $fingerprint = $this->recordFingerprinter->fingerprint($row);
+        $version = $this->versionForEntity($metadata, $row);
 
         $columns = $this->anonymizer->anonymize(
             $this->entityManager,
@@ -1451,11 +1478,53 @@ final class GraphCollector
             $table['binaryColumns'],
             $table['sqlTableName'],
             $layout['sqlColumnNames'],
+            $fingerprint,
+            $version,
         ));
         $this->assertMaxRecords();
         $this->entityTables[$entityKey][$table['tableKey']] = [$recordKey, $layout['columnsByLowerName'], $originalValues];
 
         return $recordKey;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function versionForEntity(object $metadata, array $row): ?string
+    {
+        $class = $this->mappingAccessor->className($metadata);
+        $field = $this->versionFieldsByClass[$class] ?? null;
+        if ($field === null) {
+            return null;
+        }
+
+        $mapping = $this->mappingAccessor->fields($metadata)[$field] ?? null;
+        if ($mapping === null) {
+            throw new \InvalidArgumentException(sprintf('Version field "%s" is not mapped on entity "%s".', $field, $class));
+        }
+
+        $column = $this->mappingAccessor->columnName($mapping, $field);
+        $rowColumn = $this->columnsByLowerName(array_keys($row))[strtolower($column)] ?? null;
+        if ($rowColumn === null) {
+            return null;
+        }
+
+        $value = $row[$rowColumn];
+        if ($value === null) {
+            return null;
+        }
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d\TH:i:s.uP');
+        }
+        if (is_bool($value)) {
+            return $value ? '1' : '0';
+        }
+        if (is_scalar($value)) {
+            return (string) $value;
+        }
+        if ($value instanceof \Stringable) {
+            return (string) $value;
+        }
+
+        throw new \UnexpectedValueException(sprintf('Version field "%s" on entity "%s" must contain a scalar or date value.', $field, $class));
     }
 
     /**
@@ -2031,14 +2100,31 @@ final class GraphCollector
 
         $rowsByRequest = [];
         foreach ($groups as $group) {
-            $rowsByRequest += $this->fetchMatchingRows($group['table'], $group['columns'], $group['valueSets']);
+            $rowsByRequest += $this->batchedRowFetcher->fetchMatchingRows(
+                $this->entityManager->getConnection(),
+                $this->platform(),
+                $group['table'],
+                $group['columns'],
+                $group['valueSets'],
+            );
         }
 
         // Records are added pair by pair, in request order.
         foreach ($resolved as $index => [$plan, $dependencies]) {
             foreach ($rowsByRequest[$index] ?? [] as $row) {
                 $recordKey = 'join:'.$plan['tableKey'].':'.hash('xxh128', serialize($row));
-                $this->graph->add(new Record($recordKey, $plan['table'], $row, [], [], false, [], $plan['quotedTable'], $this->joinRowSqlColumnNames($plan, $row)));
+                $this->graph->add(new Record(
+                    $recordKey,
+                    $plan['table'],
+                    $row,
+                    [],
+                    [],
+                    false,
+                    [],
+                    $plan['quotedTable'],
+                    $this->joinRowSqlColumnNames($plan, $row),
+                    $this->recordFingerprinter->fingerprint($row),
+                ));
                 $this->assertMaxRecords();
                 foreach ($dependencies as $dependency) {
                     $this->graph->addDependency($recordKey, $dependency);
@@ -2073,119 +2159,6 @@ final class GraphCollector
         return $sqlColumnNames;
     }
 
-    /**
-     * Fetches the rows matching many equality filters on the same columns of one table.
-     *
-     * Batchable requests (all values are integers or strings) are fetched with `col IN (...)` for a single column or
-     * `(a = ? AND b = ?) OR ...` for several, then mapped back to their requests by value. If the database returned a
-     * row that cannot be mapped back (e.g. it compares strings case-insensitively), the requests left without a row
-     * are re-queried one by one, as are non-batchable requests; the result is therefore always the same as running
-     * `SELECT * FROM table WHERE a = ? AND b = ?` for every request.
-     *
-     * @param list<string> $columns
-     * @param array<int|string, list<mixed>> $valueSets request key => values, in column order
-     * @return array<int|string, non-empty-list<array<string, mixed>>> request key => matching rows
-     */
-    private function fetchMatchingRows(string $quotedTable, array $columns, array $valueSets): array
-    {
-        $platform = $this->platform();
-        $connection = $this->entityManager->getConnection();
-        $quotedColumns = array_map(static fn (string $column): string => $platform->quoteIdentifier($column), $columns);
-
-        $batchable = [];
-        $individual = [];
-        foreach ($valueSets as $requestKey => $values) {
-            $lookupKey = $this->lookupKey($values);
-            if ($lookupKey === null) {
-                $individual[] = $requestKey;
-            } else {
-                $batchable[$lookupKey][] = $requestKey;
-            }
-        }
-
-        $result = [];
-        $chunkSize = max(1, min(self::BATCH_SIZE, intdiv(self::MAX_PARAMETERS, max(1, count($columns)))));
-        foreach (array_chunk($batchable, $chunkSize, true) as $chunk) {
-            $parameters = [];
-            if (count($columns) === 1) {
-                $where = $quotedColumns[0].' IN ('.implode(', ', array_fill(0, count($chunk), '?')).')';
-                foreach ($chunk as $requestKeys) {
-                    $parameters[] = $valueSets[$requestKeys[0]][0];
-                }
-            } else {
-                $tuple = '('.implode(' AND ', array_map(static fn (string $column): string => $column.' = ?', $quotedColumns)).')';
-                $where = implode(' OR ', array_fill(0, count($chunk), $tuple));
-                foreach ($chunk as $requestKeys) {
-                    array_push($parameters, ...$valueSets[$requestKeys[0]]);
-                }
-            }
-
-            $rowColumns = null;
-            $hasUnmatchedRow = false;
-            foreach ($connection->fetchAllAssociative('SELECT * FROM '.$quotedTable.' WHERE '.$where, $parameters) as $row) {
-                // The driver may return the column names in another case (e.g. Oracle); resolve them once per query.
-                if ($rowColumns === null) {
-                    $columnsByLowerName = $this->columnsByLowerName(array_keys($row));
-                    $rowColumns = array_map(static fn (string $column): ?string => $columnsByLowerName[strtolower($column)] ?? null, $columns);
-                }
-                $values = [];
-                foreach ($rowColumns as $rowColumn) {
-                    $values[] = $rowColumn === null ? null : $row[$rowColumn];
-                }
-                $lookupKey = $this->lookupKey($values);
-                if ($lookupKey === null || !isset($chunk[$lookupKey])) {
-                    $hasUnmatchedRow = true;
-                    continue;
-                }
-                foreach ($chunk[$lookupKey] as $requestKey) {
-                    $result[$requestKey][] = $row;
-                }
-            }
-
-            if ($hasUnmatchedRow) {
-                foreach ($chunk as $requestKeys) {
-                    foreach ($requestKeys as $requestKey) {
-                        if (!isset($result[$requestKey])) {
-                            $individual[] = $requestKey;
-                        }
-                    }
-                }
-            }
-        }
-
-        if ($individual !== []) {
-            $where = implode(' AND ', array_map(static fn (string $column): string => $column.' = ?', $quotedColumns));
-            foreach ($individual as $requestKey) {
-                $rows = $connection->fetchAllAssociative('SELECT * FROM '.$quotedTable.' WHERE '.$where, $valueSets[$requestKey]);
-                if ($rows !== []) {
-                    $result[$requestKey] = $rows;
-                }
-            }
-        }
-
-        return $result;
-    }
-
-    /**
-     * Unambiguous lookup key of a tuple of integer or string values (length-prefixed, so it can never be numeric and
-     * never collide). Returns null for any other value, which is then handled by the exact per-request fallback.
-     *
-     * @param list<mixed> $values
-     */
-    private function lookupKey(array $values): ?string
-    {
-        $key = '';
-        foreach ($values as $value) {
-            if (is_int($value)) {
-                $value = (string) $value;
-            } elseif (!is_string($value)) {
-                return null;
-            }
-            $key .= strlen($value).':'.$value;
-        }
-
-        return $key;
-    }
 
     /**
      * Maps lowercase column names to the actual names; the first match wins, like the former strcasecmp() scans.
@@ -2225,29 +2198,7 @@ final class GraphCollector
 
     private function assertMaxRecords(): void
     {
-        // count() does not materialize the records, so this check stays O(1) per insertion.
-        $count = $this->graph->count();
-        if ($this->maxRecords === null || $count <= $this->maxRecords) {
-            return;
-        }
-
-        $countsByTable = [];
-        foreach ($this->graph->records() as $record) {
-            $countsByTable[$record->table] = ($countsByTable[$record->table] ?? 0) + 1;
-        }
-        ksort($countsByTable);
-        $tableCounts = implode(', ', array_map(
-            static fn (string $table, int $tableCount): string => sprintf('%s=%d', $table, $tableCount),
-            array_keys($countsByTable),
-            array_values($countsByTable),
-        ));
-
-        throw new \RuntimeException(sprintf(
-            'The dump exceeded the configured max_records limit of %d (current record count: %d). Records by table: %s.',
-            $this->maxRecords,
-            $count,
-            $tableCounts,
-        ));
+        MaxRecordsGuard::assertWithinLimit($this->graph, $this->maxRecords);
     }
 
     private function platform(): object

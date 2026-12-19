@@ -9,10 +9,16 @@ use Doctrine\Persistence\ManagerRegistry;
 use Psr\Log\LoggerInterface;
 use Vagabit\SubsetBundle\Anonymization\AnonymizationConfig;
 use Vagabit\SubsetBundle\Config\DumpConfig;
+use Vagabit\SubsetBundle\Config\DumpOptions;
 use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
 use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
 use Vagabit\SubsetBundle\Exporter\ExportContext;
 use Vagabit\SubsetBundle\Exporter\SqlDumpExporter;
+use Vagabit\SubsetBundle\Incremental\ChangeSet;
+use Vagabit\SubsetBundle\Incremental\DumpConfigHasher;
+use Vagabit\SubsetBundle\Incremental\IncrementalMode;
+use Vagabit\SubsetBundle\Incremental\IncrementalPlanner;
+use Vagabit\SubsetBundle\Incremental\ManifestStoreInterface;
 use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 
 class SubsetDumper
@@ -23,6 +29,9 @@ class SubsetDumper
 
     private readonly AnonymizationConfig $globalAnonymization;
     private readonly SchemaWriter $schemaWriter;
+    private readonly UnmappedTableCollector $unmappedTableCollector;
+    private readonly IncrementalPlanner $incrementalPlanner;
+    private readonly ?ManifestStoreInterface $manifestStore;
     /** @var array<string, DumpExporterInterface> */
     private readonly array $exporters;
 
@@ -37,11 +46,18 @@ class SubsetDumper
         ?iterable $exporters = null,
         private readonly string|array $defaultFormat = 'sql',
         private readonly ?SubsetProfiler $profiler = null,
+        ?UnmappedTableCollector $unmappedTableCollector = null,
+        ?ManifestStoreInterface $manifestStore = null,
+        ?IncrementalPlanner $incrementalPlanner = null,
+        private readonly bool $incrementalEnabled = false,
     ) {
         $this->globalAnonymization = $globalAnonymization instanceof AnonymizationConfig
             ? $globalAnonymization
             : AnonymizationConfig::fromArray($globalAnonymization ?? []);
         $this->schemaWriter = $schemaWriter ?? new SchemaWriter();
+        $this->unmappedTableCollector = $unmappedTableCollector ?? new UnmappedTableCollector(profiler: $profiler);
+        $this->manifestStore = $manifestStore;
+        $this->incrementalPlanner = $incrementalPlanner ?? new IncrementalPlanner();
         $exporters ??= [new SqlDumpExporter($this->sqlWriter, $this->schemaWriter), new CsvDumpExporter()];
         $registeredExporters = [];
         foreach ($exporters as $exporter) {
@@ -64,10 +80,22 @@ class SubsetDumper
         ?string $schema = null,
         string|array|null $format = null,
         bool $dryRun = false,
+        ?IncrementalMode $incremental = null,
+        bool $updateManifest = true,
+        bool $resetManifest = false,
     ): DumpResult
     {
         if ($schema !== null && !in_array($schema, [self::SCHEMA_NONE, self::SCHEMA_FULL, self::SCHEMA_INVOLVED], true)) {
             throw new \InvalidArgumentException(sprintf('Unsupported schema mode "%s".', $schema));
+        }
+        if ($incremental !== null && !$this->incrementalEnabled) {
+            throw new \LogicException('Incremental dumping is disabled by bundle configuration.');
+        }
+        if ($incremental !== null && $this->manifestStore === null) {
+            throw new \LogicException('Incremental dumping requires a ManifestStoreInterface service.');
+        }
+        if ($incremental === null && $this->incrementalEnabled && $updateManifest && !$dryRun && $this->manifestStore === null) {
+            throw new \LogicException('Manifest updates require a ManifestStoreInterface service.');
         }
 
         $formats = $this->resolveFormats($dump, $format);
@@ -118,6 +146,19 @@ class SubsetDumper
             'Driver' => $databaseParams['driver'] ?? null,
             'Platform' => $platformName,
         ];
+        if ($dump->options->header === DumpOptions::HEADER_RICH) {
+            $version = class_exists(\Composer\InstalledVersions::class)
+                ? (\Composer\InstalledVersions::getPrettyVersion('vagabit/subset-bundle')
+                    ?? \Composer\InstalledVersions::getVersion('vagabit/subset-bundle')
+                    ?? 'unknown')
+                : 'unknown';
+            $metadata += [
+                'Generated At' => (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d\\TH:i:s\\Z'),
+                'Bundle Version' => $version,
+                'PHP Version' => PHP_VERSION,
+                'Config Hash' => (new DumpConfigHasher())->hash($dump, $this->globalAnonymization->merge($dump->anonymization)),
+            ];
+        }
         $contexts = [];
         foreach ($formats as $selectedFormat) {
             $context = new ExportContext($dump, $manager, $outputPaths[$selectedFormat], $schema ?? self::SCHEMA_NONE, $metadata);
@@ -126,7 +167,45 @@ class SubsetDumper
         }
 
         $graph = $this->collect($dump, $progress);
-        if (!$dryRun) {
+        $changes = null;
+        $nextManifest = null;
+        $updateKeys = [];
+        $shouldPlan = $incremental !== null || ($this->incrementalEnabled && $updateManifest && !$dryRun);
+        if ($shouldPlan) {
+            if ($this->manifestStore === null) {
+                throw new \LogicException('Manifest updates require a ManifestStoreInterface service.');
+            }
+            $previous = $incremental !== null && !$resetManifest
+                ? $this->manifestStore->load($dump->name)
+                : null;
+            $plan = $this->profiled('incremental.plan', fn () => $this->incrementalPlanner->plan(
+                $dump,
+                $graph,
+                $previous,
+                $incremental ?? IncrementalMode::Changes,
+                $this->globalAnonymization->merge($dump->anonymization),
+            ));
+            $this->profiler?->addRows('incremental.plan', $graph->count());
+            $nextManifest = $plan->nextManifest;
+            if ($incremental !== null) {
+                $graph = $plan->graph;
+                $changes = $plan->changes;
+                $updateKeys = $plan->updateKeys;
+            }
+        }
+
+        foreach ($formats as $selectedFormat) {
+            $contexts[$selectedFormat] = new ExportContext(
+                $dump,
+                $manager,
+                $outputPaths[$selectedFormat],
+                $schema ?? self::SCHEMA_NONE,
+                $metadata,
+                $updateKeys,
+            );
+        }
+
+        if (!$dryRun && $incremental !== IncrementalMode::Report) {
             foreach ($formats as $selectedFormat) {
                 $phase = 'export.'.$selectedFormat;
                 $this->profiled($phase, function () use ($selectedFormat, $contexts, $graph, $phase): void {
@@ -136,10 +215,20 @@ class SubsetDumper
             }
         }
 
+        if ($changes !== null && $incremental !== null) {
+            $this->writeChangesReport($dump->name, $incremental, $changes, $outputPaths[$formats[0]]);
+        }
+
+        if ($nextManifest !== null && $this->incrementalEnabled && $updateManifest && !$dryRun && $incremental !== IncrementalMode::Report) {
+            $this->profiled('manifest.save', function () use ($nextManifest): void {
+                $this->manifestStore?->save($nextManifest);
+            });
+        }
+
         $firstFormat = $formats[0];
         $file = $outputPaths[$firstFormat];
-        $result = new DumpResult($dump->name, $file, $graph->count(), $graph->warnings(), $this->countEntities($graph), $firstFormat, $outputPaths, $dryRun);
-        $this->logger?->debug($dryRun ? 'Subset dump dry run completed.' : 'Subset dump written.', ['dump' => $dump->name, 'outputs' => $outputPaths, 'record_count' => $result->recordCount]);
+        $result = new DumpResult($dump->name, $file, $graph->count(), $graph->warnings(), $this->countEntities($graph), $firstFormat, $outputPaths, $dryRun, $changes);
+        $this->logger?->debug($dryRun || $incremental === IncrementalMode::Report ? 'Subset dump analysis completed.' : 'Subset dump written.', ['dump' => $dump->name, 'outputs' => $outputPaths, 'record_count' => $result->recordCount]);
 
         return $result;
     }
@@ -159,7 +248,10 @@ class SubsetDumper
             ? $this->globalAnonymization->merge($dump->anonymization)
             : new AnonymizationConfig();
 
-        return $this->graphCollector->collect($manager, $dump, $progress, $anonymization, $countCutOffs);
+        $graph = $this->graphCollector->collect($manager, $dump, $progress, $anonymization, $countCutOffs);
+        $this->unmappedTableCollector->collect($manager, $dump, $graph);
+
+        return $graph;
     }
 
     private function profiled(string $phase, callable $operation): mixed
@@ -167,14 +259,68 @@ class SubsetDumper
         return $this->profiler === null ? $operation() : $this->profiler->measure($phase, $operation);
     }
 
+    private function writeChangesReport(string $dump, IncrementalMode $mode, ChangeSet $changes, string $outputPath): void
+    {
+        if ($dump === '' || $dump === '.' || $dump === '..' || str_contains($dump, '/') || str_contains($dump, '\\') || str_contains($dump, "\0")) {
+            throw new \InvalidArgumentException(sprintf('Invalid dump name "%s" for a changes report.', $dump));
+        }
+
+        $directory = dirname($outputPath);
+        if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
+            throw new \RuntimeException(sprintf('Unable to create changes report directory "%s".', $directory));
+        }
+        $path = $directory.DIRECTORY_SEPARATOR.$dump.'.changes.json';
+        $json = json_encode([
+            'dump' => $dump,
+            'mode' => $mode->value,
+            'generated_at' => (new \DateTimeImmutable())->format('Y-m-d\TH:i:s.uP'),
+            'changes' => $changes,
+        ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n";
+        $temporaryPath = tempnam($directory, '.changes-');
+        if ($temporaryPath === false) {
+            throw new \RuntimeException(sprintf('Unable to create a temporary changes report in "%s".', $directory));
+        }
+
+        try {
+            $written = file_put_contents($temporaryPath, $json, LOCK_EX);
+            if ($written !== strlen($json)) {
+                throw new \RuntimeException(sprintf('Unable to write the complete changes report "%s".', $temporaryPath));
+            }
+            if (!rename($temporaryPath, $path)) {
+                throw new \RuntimeException(sprintf('Unable to atomically replace changes report "%s".', $path));
+            }
+        } finally {
+            if (file_exists($temporaryPath)) {
+                unlink($temporaryPath);
+            }
+        }
+    }
+
     public function summarize(DumpConfig $dump, ?DumpProgressListenerInterface $progress = null): DiscoveryReport
     {
-        $report = $this->collect($dump, $progress, false, true)->discoveryReport();
+        $graph = $this->collect($dump, $progress, false, true);
+        $report = $graph->discoveryReport();
         if ($report === null) {
             throw new \LogicException('The collected graph does not contain a discovery report.');
         }
 
-        return $report;
+        $countsByEntity = $report->countsByEntity;
+        foreach ($this->countEntities($graph) as $label => $count) {
+            if (str_starts_with($label, 'table ')) {
+                $countsByEntity[$label] = $count;
+            }
+        }
+        ksort($countsByEntity);
+
+        return new DiscoveryReport(
+            $graph->count(),
+            $report->maxDepthReached,
+            $report->levels,
+            $countsByEntity,
+            $report->countsByDepth,
+            $report->associations,
+            $report->cutOffs,
+        );
     }
 
     /**
@@ -195,6 +341,12 @@ class SubsetDumper
         foreach ($graph->records() as $record) {
             if (str_starts_with($record->key, 'join:')) {
                 $label = 'join table '.$record->table;
+                $counts[$label] = ($counts[$label] ?? 0) + 1;
+
+                continue;
+            }
+            if (str_starts_with($record->key, 'table:')) {
+                $label = 'table '.$record->table;
                 $counts[$label] = ($counts[$label] ?? 0) + 1;
 
                 continue;

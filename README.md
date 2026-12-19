@@ -9,7 +9,7 @@ Database subsetting is the process of extracting a smaller, representative slice
 
 ![A small connected subset selected from a much larger database and exported as subset.sql](docs/images/subset-hero.svg)
 
-Vagabit Subset Bundle exports selected Doctrine ORM records, recursively including the entities referenced by owning foreign-key associations. The default SQL format emits `INSERT` statements with referenced rows before dependent rows; the CSV format writes one file per table. Select multiple formats in one run to reuse the same collected subset graph. Owning many-to-many relations also include their join-table rows.
+Vagabit Subset Bundle exports selected Doctrine ORM records, recursively including the entities referenced by owning foreign-key associations. It can also include configured unmapped tables—such as Doctrine migration tables—or automatically include unmapped tables with exclusions. The default SQL format emits `INSERT` statements with referenced rows before dependent rows; the CSV format writes one file per table. Select multiple formats in one run to reuse the same collected subset graph. Owning many-to-many relations also include their join-table rows.
 
 ![A full production database copy compared with a small anonymized subset for development, QA, and vendor access](docs/images/why-subset.svg)
 
@@ -20,10 +20,14 @@ The SQL format is intended for fixture creation, focused database analysis or cu
 ## Features
 
 - Select seed records with inline IDs, ID files, Doctrine criteria, or custom selectors, and control the scope with limits.
+- Include unmapped tables using whole-table, ID, trusted SQL `where`, or foreign-key-linked row selection; optionally auto-include all unmapped tables with exclusions.
 - Recursively include owning dependencies and optionally discover incoming to-one references to a configurable depth, with exclusions and many-to-many controls.
 - Export dependency-ordered SQL `INSERT` statements or one CSV file per table, combine formats in a single run using the same collected subset graph, and add formats with custom exporters.
 - Include the full mapped schema or only the schema for tables involved in a SQL export.
+- Choose a SQL header mode (`none`, `simple`, or `rich`) in configuration or with `--header`.
+- Write records in canonical table/identifier order by default, with a `deterministic_order` configuration option and `--no-deterministic` override.
 - Anonymize configured fields with fixed, field-based, templated, HMAC, null, or custom strategies without changing source data.
+- Export only new records, export new and modified records, or report changes since the previous dump using a versioned manifest.
 - Delete a configured subset transactionally with confirmation, or preview exports and deletions with `--dry-run`.
 - Define dumps in YAML or PHP services, then list, export, delete, and import them with Symfony console commands or bundle services.
 
@@ -78,6 +82,7 @@ Add this to `config/packages/subset.yaml`:
 vagabit_subset:
     output_dir: '%kernel.project_dir%/var/subsets'
     options:
+        header: simple
         follow_many_to_many: owning
     dumps:
         customer_orders:
@@ -94,12 +99,19 @@ vagabit_subset:
                             value: '[redacted]'
 ```
 
+SQL headers default to `simple`, which preserves the existing dump comments. Use `header: none` to omit them or `header: rich` to include a UTC timestamp, bundle/PHP versions, configuration hash, and counts per table; the CLI accepts the same modes, for example `--header=rich`.
+
+Records default to deterministic ordering by table and identifier, so dumps may be reordered on the first run after upgrading. Set `deterministic_order: false` or pass `--no-deterministic` to retain collection order; limited seed selections are still ordered by identifier so they select a stable subset.
+
 List the configured dump, then export it:
 
 ```bash
 bin/console vagabit:subset:dump --list
 bin/console vagabit:subset:dump customer_orders
 bin/console vagabit:subset:dump customer_orders --dry-run
+bin/console vagabit:subset:dump customer_orders --incremental=new
+bin/console vagabit:subset:dump customer_orders --incremental=changes
+bin/console vagabit:subset:dump customer_orders --incremental=report
 bin/console vagabit:subset:dump customer_orders --delete
 bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42 --autodiscovery
 bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42,43 --autodiscovery --summary
@@ -111,7 +123,9 @@ bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42,43 --autodis
 bin/console vagabit:subset:dump --entity='App\Entity\OrderLine' --ids='order=1;line=2,order=1;line=3'
 ```
 
-Configure `autodiscovery`, `autodiscovery_depth` (default `1`, or `null` for unlimited), and `autodiscovery_exclude` globally or per dump. The `--entity`/`--ids` options run an ad-hoc dump or replace the roots of one named dump; `--summary` reports entity counts, reverse depths, discovered associations, and rows left beyond the depth limit without writing files. See the [command and configuration documentation](docs/documentation.md#commands) for details and delete-safety behavior.
+Configure `autodiscovery`, `autodiscovery_depth` (default `1`, or `null` for unlimited), and `autodiscovery_exclude` globally or per dump. The `--entity`/`--ids` options run an ad-hoc dump or replace the roots of one named dump; `--summary` reports entity and table counts, reverse depths, discovered associations, and rows left beyond the depth limit without writing files. See the [command and configuration documentation](docs/documentation.md#commands) for details and delete-safety behavior.
+
+Incremental modes are `--incremental=new`, `--incremental=changes`, and `--incremental=report` (bare `--incremental` means `changes`). A JSON manifest is stored under `var/subset` by default; see the [incremental dump guide](docs/documentation.md#incremental-dumps) for configuration, SQL/CSV delta behavior, and custom manifest stores.
 
 The SQL file is written to `var/subsets/customer_orders.sql`. To load it into a target environment, configure that application's database connection and run:
 
@@ -133,7 +147,7 @@ To profile the bundle against its SQLite fixtures, run `php tests/Benchmark/prof
 
 ## Documentation
 
-See the [full documentation](docs/documentation.md) for YAML configuration, ID files and selectors, anonymization, code-based dumps, commands, and behavior and limitations.
+See the [full documentation](docs/documentation.md) for YAML configuration, unmapped-table selection, ID files and selectors, anonymization, incremental dumps, code-based dumps, commands, and behavior and limitations.
 
 ## Contributing
 

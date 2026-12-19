@@ -1,7 +1,9 @@
 # Documentation
 
 - [YAML configuration](#yaml-configuration)
+- [Unmapped table selections](#unmapped-table-selections)
 - [Anonymization](#anonymization)
+- [Incremental dumps](#incremental-dumps)
 - [Code-based dumps](#code-based-dumps)
 - [Export formats](#export-formats)
 - [Commands](#commands)
@@ -10,13 +12,15 @@
 
 ## YAML configuration
 
-The root configuration key is `vagabit_subset`. Configure a global output directory, then add named dumps. Each entity can be expressed as a class name or as a selection with inline `ids`, an `ids_file`, a custom `selector`, Doctrine repository `where` criteria, and an optional `limit`.
+The root configuration key is `vagabit_subset`. Configure a global output directory, then add named dumps. Each entity can be expressed as a class name or as a selection with inline `ids`, an `ids_file`, a custom `selector`, Doctrine repository `where` criteria, and an optional `limit`. Dumps may also select unmapped database tables or automatically include them.
 
 ```yaml
 # config/packages/subset.yaml
 vagabit_subset:
     output_dir: '%kernel.project_dir%/var/subsets'
     options:
+        header: simple
+        deterministic_order: true
         disable_foreign_keys: true
         follow_many_to_many: owning
         max_records: 50000
@@ -27,6 +31,8 @@ vagabit_subset:
         autodiscovery: false
         autodiscovery_depth: 1 # null means unlimited reverse depth.
         autodiscovery_exclude: []
+        include_unmapped_tables: false
+        unmapped_tables_exclude: []
     dumps:
         orders:
             entity_manager: default
@@ -54,10 +60,26 @@ vagabit_subset:
                   where:
                       enabled: true
                   limit: 50
+            tables:
+                - doctrine_migration_versions
+                - table: legacy_order_flags
+                  linked: true
+                - table: audit_trail
+                  where: "created_at > '2024-01-01'"
+                  limit: 1000
+                - table: settings
+                  ids: [{ scope: shop, name: locale }]
+                  ids_file: '%kernel.project_dir%/var/settings-ids.csv'
         reference_data:
             output_file: '%kernel.project_dir%/var/subsets/reference.sql'
             entities:
                 - App\Entity\Country
+        migrations:
+            tables:
+                - doctrine_migration_versions
+            options:
+                include_unmapped_tables: true
+                unmapped_tables_exclude: [messenger_messages]
 ```
 
 `output_dir` may be configured globally or per dump. A dump can instead set `output_file`; it cannot set both `output_dir` and `output_file`. If a global directory and per-dump directory are both set, the dump directory wins. If no output destination is configured, dumping that dump fails with a clear error.
@@ -71,6 +93,10 @@ entities:
           - { locale: en, messageKey: welcome }
 ```
 
+`header` may be set globally or per dump to `none`, `simple`, or `rich`; it defaults to `simple`, preserving the existing SQL header. `none` removes the SQL dump's header comments, `simple` writes the existing metadata and warnings, and `rich` adds a UTC generation time, bundle/PHP versions, configuration hash, and record counts per table. This option affects SQL comments only; CSV files keep their normal column-name row. The CLI `--header` option overrides the configured mode for an export.
+
+`deterministic_order` defaults to `true` globally and per dump. Records are canonically ordered by table and identifier after collection, while dependency ordering and foreign-key cycle handling are preserved. This can change statement ordering once when upgrading; use `deterministic_order: false` or `--no-deterministic` to retain discovery order. Seed queries with a `limit` are ordered by identifier regardless of this setting, ensuring the same rows are selected. The CLI override cannot be combined with `--delete`, `--summary`, `--list`, or `--check-cycles`.
+
 `where` uses Doctrine repository criteria (entity field names, not SQL fragments). Selection filters (`where` and `limit`) apply only to seed entities; `referencing` entities are found by their owning to-one or many-to-many associations to those seeds and are included regardless of seed filters. Their dependencies are recursively included as usual. Each `referencing` entry has a `class` and may have a `referenced` dot-separated association path from the seed entity. When omitted, the referencing entity must point to the seed; when specified, it must point to the entity reached through that path. The optional `property` restricts the match to a path of associations on the referencing class: intermediate segments are joined, and the final segment must be an owning to-one or many-to-many association. Both `referenced` and `property` accept dot-separated mapped association paths. Class-name strings remain supported as shorthand for `{class: ...}`. Set `follow_association: true` on a referencing entry to include all of each matched entity's associations, including inverse and to-many associations; it defaults to `false`. Many-to-many links discovered this way are followed regardless of `follow_many_to_many`. The associated entities then receive normal dependency expansion, so this option can expand the dump significantly.
 
 `follow_many_to_many` accepts `both`, `owning`, or `none`; the legacy booleans `true` and `false` remain supported as aliases for `both` and `none`. The default remains `both` for compatibility. `both` follows owning and inverse many-to-many collections and can expand the dump widely. `owning` follows many-to-many associations only from their owning side, retaining join rows for reachable owners while avoiding expansion from inverse-side seeds; it is the recommended setting when controlling dump growth. `none` omits many-to-many targets and join rows entirely. The setting can be provided globally or overridden per dump.
@@ -79,13 +105,44 @@ entities:
 
 `autodiscovery_exclude` is a list of entity class names that are never discovered backwards, including their subclasses. Excluded entities can still be included by an owning dependency from an already selected or discovered row. These options can be set globally or under an individual dump's `options`; the per-dump values override the global values. Explicit `referencing:` selections continue to work and are treated as reverse depth `1` when autodiscovery is enabled. `max_records` remains a safety cap for broad graphs.
 
-`max_records` is an optional positive integer that caps the number of exported table records, including join-table rows and rows from inherited entities. It can be set globally or per dump; `null` (the default) means unlimited. If the limit is exceeded, collection aborts with the current record count and counts by table instead of silently truncating the graph.
+`max_records` is an optional positive integer that caps the number of exported table records, including join-table rows, rows from inherited entities, and unmapped rows. It can be set globally or per dump; `null` (the default) means unlimited. If the limit is exceeded, collection aborts with the current record count and counts by table instead of silently truncating the graph.
 
 `dump_unmapped_columns` defaults to `true` and may be configured globally or per dump. When enabled, columns present in the database table but not mapped by Doctrine are included in row inserts and generated schema statements. Set it to `false` to omit those columns from both, which is useful when the dump should contain only fields represented by the entity mapping.
 
 `insert_batch_size` defaults to `1`, which writes one `INSERT` statement per row. Set it to a larger value (for example `500`), globally or per dump, to group consecutive rows of the same table and columns into multi-row `INSERT ... VALUES (...), (...)` statements. The dump gets smaller and imports much faster. Oracle always gets one row per statement, and SQL Server batches are capped at 1000 rows.
 
 `ids_file` accepts a plain-text file (one ID per line), a JSON top-level array, or a CSV file with a header row. One-column CSV files yield scalar IDs; multi-column CSV files and JSON objects support composite IDs. Inline IDs, file IDs, and selector IDs are combined.
+
+### Unmapped table selections
+
+Use a string under a dump's `tables:` key to include every row from an unmapped table, or use a mapping with `table`, `ids`, `ids_file`, `where`, `limit`, and/or `linked`. A dump may contain only `tables:` and no `entities:`. `ids` accepts scalar values for a single-column primary key and maps of primary-key column names to values for composite keys; inline IDs and `ids_file` IDs are combined as a union.
+
+`where` is a raw SQL predicate on the table and must come only from trusted configuration, never user input. `limit` applies to the selected rows. `linked: true` considers every database foreign key on the table; a list such as `linked: [purchase_orders]` considers only keys referencing those tables. Linked rows are included when at least one selected foreign-key value matches a record already in the subset. Inline and file IDs are unioned, then any `where`, `limit`, or `linked` condition further restricts the selection; without IDs, those conditions select from the whole table. An entry with none of these options selects the whole table.
+
+```yaml
+vagabit_subset:
+    options:
+        include_unmapped_tables: false
+        unmapped_tables_exclude: []
+    dumps:
+        support_data:
+            tables:
+                - doctrine_migration_versions
+                - table: legacy_order_flags
+                  linked: [purchase_orders]
+                - table: audit_trail
+                  where: "created_at > '2024-01-01'"
+                  limit: 1000
+                - table: settings
+                  ids: [{ scope: shop, name: locale }]
+                  ids_file: '%kernel.project_dir%/var/settings-ids.csv'
+```
+
+Set `include_unmapped_tables: true` globally or per dump to include every table returned by DBAL schema introspection that has no ORM table metadata; empty tables naturally contribute no records. `unmapped_tables_exclude` prevents automatic inclusion by table name; tables explicitly configured under `tables:` take precedence over automatic inclusion and the exclusion list. Both options can be set globally or per dump, with per-dump values overriding global values. The DBAL schema-assets filter is respected, and ORM entity and many-to-many join tables are never treated as unmapped.
+
+Explicit table names are validated before export: unknown tables, ORM-mapped tables, duplicate entries, IDs on tables without a primary key, and `linked` filters without a matching foreign key are errors. When an unmapped row's foreign key matches a collected record, the row is ordered after that record. Whole-table or `where` selections still emit rows whose foreign keys reference records outside the subset and add graph warnings; linked selection does not recursively expand into those outside records. `max_records` includes unmapped rows, and `--profile` reports a `collect.tables` phase.
+
+Rows without a primary key are identified by a hash of their row values; identical duplicate rows collapse to one graph record. Deletion matches such rows by all columns, so identical database duplicates are removed together. Unmapped table values are exported as-is and are not covered by entity-field anonymization.
 
 All ID file formats accept ignored `#` comments, which is useful for annotating long ID lists:
 
@@ -184,6 +241,47 @@ final class NameAnonymizer implements FieldAnonymizerInterface
 
 Code-based `DumpConfig` instances accept an `anonymization` array or `AnonymizationConfig` value object with the same `secret`, `default_strategy`, and `entities` keys.
 
+## Incremental dumps
+
+Incremental dumps compare the collected graph with a manifest containing a key and fingerprint for each record. The default store writes `<manifest_dir>/<dump>.manifest.json`; `incremental.enabled` defaults to `true`, and `manifest_dir` defaults to `%kernel.project_dir%/var/subset`. A normal full dump continues to export the complete graph and updates its manifest only after a successful, non-dry-run export. Use `--no-manifest-update` to leave the stored state unchanged.
+
+```yaml
+vagabit_subset:
+    incremental:
+        enabled: true
+        manifest_dir: '%kernel.project_dir%/var/subset'
+    dumps:
+        customer_orders:
+            incremental:
+                default_mode: changes # Optional; when omitted, normal invocation remains a full dump.
+            entities:
+                - class: App\Entity\PurchaseOrder
+                  change_detection: both
+                  version_field: updatedAt
+```
+
+Select a mode on the command line:
+
+```bash
+bin/console vagabit:subset:dump customer_orders --incremental=new
+bin/console vagabit:subset:dump customer_orders --incremental=changes
+bin/console vagabit:subset:dump customer_orders --incremental=report
+bin/console vagabit:subset:dump customer_orders --incremental=changes --no-manifest-update
+bin/console vagabit:subset:dump customer_orders --incremental=changes --incremental-reset
+```
+
+Bare `--incremental` means `changes`. The modes behave as follows:
+
+- `new` exports only keys not present in the previous manifest. Modified records are reported but not exported, and their previous fingerprint/version remains in the next manifest so they stay visible on later `new` runs.
+- `changes` exports new rows as SQL `INSERT`s and modified rows as identifier-based SQL `UPDATE`s. CSV exporters keep inserts in `<table>.csv` and write modified rows to `<table>.updates.csv`.
+- `report` exports no delta and never updates the manifest. It still writes `<dump>.changes.json` beside the first output destination and displays the per-entity New / Modified / Unchanged / Gone table. `--dry-run` with an incremental mode also writes the report file but does not write a dump or update the manifest.
+
+Fingerprints are SHA-256 hashes of normalized raw database columns, calculated before anonymization; fingerprinting uses the already-collected rows and adds no SQL queries. The default per-entity strategy is `hash`. Set `change_detection: timestamp` with a mapped `version_field` to classify a record as modified when that value differs; `both` requires the version to advance and the row hash to differ. `version_field` is a Doctrine mapped field name. Join-table and unmapped rows use hash detection.
+
+Every collected record is classified as new, modified, unchanged, or gone. Gone records are included in the report and removed from the next manifest, but no DELETE statements are generated. Collection still traverses the full subset before planning the delta, so new children reachable only through unchanged parents are discovered. Dependencies on unchanged rows are omitted from the delta and produce a warning; the target is expected to already contain those rows. This workflow is intended for subset-to-replica imports where identifiers remain compatible.
+
+The manifest stores a hash of the dump's entities, filters, options, and effective anonymization configuration. A mismatch warns that gone-record results may be misleading; `--incremental-reset` ignores the previous manifest and treats all current records as new. Manifest JSON includes a format version, rejects corrupt or unknown versions, and is written by temporary-file-plus-rename. To use another backend, implement `ManifestStoreInterface::load()` and `ManifestStoreInterface::save()` and replace the `Vagabit\SubsetBundle\Incremental\ManifestStoreInterface` service alias with your implementation.
+
 ## Code-based dumps
 
 Create a service implementing `DumpProviderInterface`, return `DumpConfig` instances from `getDumps()`, and tag/autoconfigure the service. When using the bundle's service configuration, implementations are tagged automatically.
@@ -191,7 +289,9 @@ Create a service implementing `DumpProviderInterface`, return `DumpConfig` insta
 ```php
 use Vagabit\SubsetBundle\Config\EntitySelection;
 use Vagabit\SubsetBundle\Config\DumpConfig;
+use Vagabit\SubsetBundle\Config\DumpOptions;
 use Vagabit\SubsetBundle\Config\DumpProviderInterface;
+use Vagabit\SubsetBundle\Config\TableSelection;
 
 final class FixtureDumps implements DumpProviderInterface
 {
@@ -201,6 +301,11 @@ final class FixtureDumps implements DumpProviderInterface
             name: 'recent-orders',
             entityManager: 'default',
             entities: [new EntitySelection(\App\Entity\PurchaseOrder::class, where: ['status' => 'paid'], limit: 100)],
+            tables: [
+                new TableSelection('doctrine_migration_versions'),
+                TableSelection::fromConfig(['table' => 'legacy_order_flags', 'linked' => true]),
+            ],
+            options: new DumpOptions(includeUnmappedTables: true, unmappedTablesExclude: ['messenger_messages']),
             outputDirectory: dirname(__DIR__).'/var/subsets',
         );
     }
@@ -349,9 +454,13 @@ bin/console vagabit:subset:dump orders --schema
 bin/console vagabit:subset:dump orders --involved-schema
 bin/console vagabit:subset:dump orders --format=csv
 bin/console vagabit:subset:dump orders --format=sql,csv
+bin/console vagabit:subset:dump orders --header=rich
+bin/console vagabit:subset:dump orders --no-deterministic
 bin/console vagabit:subset:dump --list
 bin/console vagabit:subset:dump orders --quiet
 bin/console vagabit:subset:dump orders --dry-run
+bin/console vagabit:subset:dump orders --incremental=changes
+bin/console vagabit:subset:dump orders --incremental=report
 bin/console vagabit:subset:dump orders --delete
 bin/console vagabit:subset:dump orders --delete --force
 bin/console vagabit:subset:dump orders --delete --disable-foreign-keys
@@ -366,7 +475,11 @@ bin/console vagabit:subset:dump orders --profile
 
 The output-directory override writes a format-specific destination for each selected dump (`<dump>.sql` for SQL and a `<dump>/` directory for CSV). The command displays every output path and a seed-entity progress bar; `-q` / `--quiet` suppresses all command output. An unknown dump or format is an error and returns a non-zero command status.
 
-`--profile` prints elapsed time, SQL query counts, row counts, and memory deltas for seed selection, graph traversal batches, ordering, and each exporter. It also reports total queries and peak memory. Nested phase values are inclusive and overlap; query counting is enabled only while the profile option is active. For representative results, use `--env=prod --no-debug` to avoid Doctrine's debug profiler retaining every query.
+`--profile` prints elapsed time, SQL query counts, row counts, and memory deltas for seed selection, graph traversal batches, ordering, incremental planning, manifest saves, and each exporter. It also reports total queries and peak memory. Nested phase values are inclusive and overlap; query counting is enabled only while the profile option is active. For representative results, use `--env=prod --no-debug` to avoid Doctrine's debug profiler retaining every query.
+
+`--incremental[=new|changes|report]` selects an incremental mode; without a value it means `changes`. A dump may configure `incremental.default_mode` to use a mode on ordinary invocations. Incremental mode cannot be combined with `--delete`, `--summary`, `--check-cycles`, or `--list`. Use `--no-manifest-update` to inspect or export without advancing the stored state, and `--incremental-reset` to ignore the old manifest for the selected run. The latter requires `--incremental`.
+
+`--header=none|simple|rich` overrides the SQL comment header mode for the selected export. It cannot be combined with `--delete`, `--summary`, `--list`, or `--check-cycles`.
 
 `--dry-run` collects the configured graph but writes no export files. With `--delete`, it reports the number of matching rows without changing the database; no confirmation is needed for this read-only preview. `--delete` removes the selected records and their collected dependencies in a transaction, asking for confirmation before each dump. Use `--force` to skip confirmation; non-interactive deletion without `--force` is refused. `--disable-foreign-keys` is available only with `--delete` and asks the active platform to disable and restore its foreign-key checks. Delete mode cannot be combined with export-only options such as `--output-dir`, `--format`, `--schema`, or `--involved-schema`.
 
@@ -382,7 +495,7 @@ This selects two order lines, `(order 1, line 2)` and `(order 1, line 3)`, and m
 
 `--autodiscovery` and `--no-autodiscovery` temporarily enable or disable discovery. `--autodiscovery-depth` accepts a positive integer or `null`/`unlimited`; `--autodiscovery-exclude` accepts repeated class names or comma-separated names and replaces the configured exclusion list for that run. These overrides apply to every selected dump. For deletion, cut-off non-nullable references make the operation fail before rows are removed; nullable cut-offs are reported as warnings.
 
-`--summary` collects the selected graph without anonymizing it or writing files. It reports counts per entity and reverse depth, discovered referencing associations, rows cut off by a finite depth limit, total records, maximum reverse depth, and BFS levels. It can be used with configured or ad-hoc selection, but not with `--delete`, `--dry-run`, `--format`, `--output-dir`, `--schema`, `--involved-schema`, or `--check-cycles`.
+`--summary` collects the selected graph without anonymizing it or writing files. It reports counts per entity and `table <name>`, reverse depths, discovered referencing associations, rows cut off by a finite depth limit, total records, maximum reverse depth, and BFS levels. It can be used with configured or ad-hoc selection, but not with `--delete`, `--dry-run`, `--format`, `--output-dir`, `--schema`, `--involved-schema`, or `--check-cycles`.
 
 Deletion is also available as the autowired `Vagabit\SubsetBundle\Dumper\SubsetDeleter` service. Its `delete(DumpConfig $dump, bool $dryRun = false, ?DumpProgressListenerInterface $progress = null, bool $disableForeignKeys = false): DeleteResult` method exposes the same preview and foreign-key behavior without a command; confirmation is a CLI concern. Deletion collects original database values without applying anonymization, so configured anonymization does not affect its predicates or source rows. `DeleteResult` provides the graph's `recordCount`, `entityCounts` and `warnings`, plus `deletedRows` (the actual affected rows, or the matching-row count for a dry run) and `dryRun`. Inject `SubsetDumper` and pass `dryRun: true` to its `dump()` method to preview an export without invoking exporters or writing files.
 
@@ -396,7 +509,7 @@ bin/console vagabit:subset:import orders --input-dir=/tmp/order-dump --force
 bin/console vagabit:subset:import orders --no-disable-foreign-keys
 ```
 
-`--schema` adds DDL for every mapped table and sequence to the beginning of each dump file. `--involved-schema` instead adds DDL only for tables that contain dumped records, removing foreign keys to excluded tables. The schema is emitted before transaction and foreign-key setup statements; the two options cannot be used together.
+`--schema` adds DDL for every mapped table and sequence, plus live introspected DDL for unmapped tables with records in the dump, to the beginning of each SQL dump file. `--involved-schema` instead adds DDL only for tables that contain dumped records, removing foreign keys to excluded tables. The schema is emitted before transaction and foreign-key setup statements; the two options cannot be used together.
 
 ## Checking for dependency cycles
 
@@ -409,7 +522,8 @@ Run `bin/console vagabit:subset:dump --check-cycles [dump ...]` to collect the s
 - Database values are read through DBAL and literals/identifiers are rendered for the active Doctrine platform. Binary and blob fields are emitted as platform-specific binary literals.
 - Cycles are reported as SQL comments in the dump and as command warnings. The graph still emits each record once; use `disable_foreign_keys` where the platform/user allows it. Cyclic foreign keys cannot be topologically ordered, and turning off constraints may require elevated privileges or platform-specific permissions (notably PostgreSQL's replication role); Oracle requires the involved constraints to be declared deferrable.
 - SQL Server identity columns are bracketed with `IDENTITY_INSERT`. PostgreSQL and SQLite sequence reset statements are emitted only when `reset_sequences` is enabled. Other engines generally advance generated identity values when explicit IDs are imported, but sequence behavior can depend on the platform and schema.
-- Schema export is optional and limited to ORM-mapped tables and sequences; triggers, stored procedures, database-side generated values, and records reachable only through non-ORM foreign keys are not exported. Filters are for seed selection, not arbitrary SQL predicates.
+- Schema export is optional. It includes ORM-mapped tables and sequences and the live DDL for unmapped tables represented in the collected graph; triggers, stored procedures, and database-side generated values are not exported. Raw unmapped-table `where` predicates are trusted configuration, not user filters.
+- Unmapped tables are selected explicitly or with `include_unmapped_tables`; they are not recursively discovered from foreign keys. A linked row can depend on records already in the graph, but its other foreign-key targets are not added automatically. Large whole-table or automatic selections use memory like the rest of the graph; use `max_records` and `unmapped_tables_exclude` to control size.
 - Rows, lazy proxies, lazy many-to-many collections and join-table rows are loaded in batches (one query per table, class or association and per batch of 500), so the number of queries depends on the depth of the graph, not on the number of records. The SQL file is streamed to disk while it is written.
 - Large selections are held in memory while the dependency graph is built. Keep seed sets appropriately scoped.
 - The bundle emits PSR-3 debug messages through the configured logger while collecting and writing dumps.

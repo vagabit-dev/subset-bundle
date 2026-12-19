@@ -11,6 +11,71 @@ use Vagabit\SubsetBundle\Dumper\Record;
 
 final class DumpGraphTest extends TestCase
 {
+    public function testCanonicalOrderIsIndependentOfInsertionOrderAndSortsNumericIds(): void
+    {
+        $records = [
+            new Record('orders:10', 'orders', ['id' => 10], identifierColumns: ['id']),
+            new Record('users:2', 'users', ['id' => '2'], identifierColumns: ['id']),
+            new Record('orders:2', 'orders', ['id' => 2], identifierColumns: ['id']),
+            new Record('users:1', 'users', ['id' => '1'], identifierColumns: ['id']),
+        ];
+        $first = new DumpGraph(canonicalOrder: true);
+        foreach ($records as $record) {
+            $first->add($record);
+        }
+        $second = new DumpGraph(canonicalOrder: true);
+        foreach (array_reverse($records) as $record) {
+            $second->add($record);
+        }
+
+        $firstOrder = array_map(static fn (Record $record): string => $record->key, $first->orderedRecords());
+        $secondOrder = array_map(static fn (Record $record): string => $record->key, $second->orderedRecords());
+
+        self::assertSame(['orders:2', 'orders:10', 'users:1', 'users:2'], $firstOrder);
+        self::assertSame($firstOrder, $secondOrder);
+        self::assertSame($firstOrder, array_map(
+            static fn (Record $record): string => $record->key,
+            $first->subset(array_fill_keys($firstOrder, true))->orderedRecords(),
+        ));
+    }
+
+    public function testCanonicalOrderStillRespectsDependencies(): void
+    {
+        $graph = new DumpGraph(canonicalOrder: true);
+        $graph->add(new Record('child:1', 'a_child', ['id' => 1], ['parent:1'], ['id']));
+        $graph->add(new Record('parent:1', 'z_parent', ['id' => 1], identifierColumns: ['id']));
+
+        self::assertSame(['parent:1', 'child:1'], array_map(
+            static fn (Record $record): string => $record->key,
+            $graph->orderedRecords(),
+        ));
+    }
+
+    public function testCanonicalOrderSortsCompositeIdentifierTuples(): void
+    {
+        $graph = new DumpGraph(canonicalOrder: true);
+        $graph->add(new Record('composite:2:10', 'composite', ['tenant_id' => 2, 'id' => 10], identifierColumns: ['tenant_id', 'id']));
+        $graph->add(new Record('composite:2:2', 'composite', ['tenant_id' => 2, 'id' => 2], identifierColumns: ['tenant_id', 'id']));
+        $graph->add(new Record('composite:1:20', 'composite', ['tenant_id' => 1, 'id' => 20], identifierColumns: ['tenant_id', 'id']));
+
+        self::assertSame(['composite:1:20', 'composite:2:2', 'composite:2:10'], array_map(
+            static fn (Record $record): string => $record->key,
+            $graph->orderedRecords(),
+        ));
+    }
+
+    public function testInsertionOrderRemainsTheDefault(): void
+    {
+        $graph = new DumpGraph();
+        $graph->add(new Record('row:10', 'rows', ['id' => 10], identifierColumns: ['id']));
+        $graph->add(new Record('row:2', 'rows', ['id' => 2], identifierColumns: ['id']));
+
+        self::assertSame(['row:10', 'row:2'], array_map(
+            static fn (Record $record): string => $record->key,
+            $graph->orderedRecords(),
+        ));
+    }
+
     public function testOrdersReferencedRowsBeforeDependentRows(): void
     {
         $graph = new DumpGraph();
@@ -72,6 +137,34 @@ final class DumpGraphTest extends TestCase
         $graph->addDependency('b', 'a', ['a_id'], true);
         self::assertSame([], $graph->deferredUpdates());
         self::assertNotSame([], $graph->warnings());
+    }
+
+    public function testSubsetKeepsSelectedDependenciesAndNullableCycleMetadata(): void
+    {
+        $graph = new DumpGraph();
+        $graph->add(new Record('a', 'items', ['id' => 1, 'b_id' => 2], [], ['id'], false, ['payload'], 'quoted_a', ['id' => '"id"'], 'fingerprint-a', 'version-a'));
+        $graph->add(new Record('b', 'items', ['id' => 2, 'a_id' => 1], [], ['id'], false, [], 'quoted_b', [], 'fingerprint-b', 'version-b'));
+        $graph->add(new Record('unchanged', 'items', ['id' => 3]));
+        $graph->addDependency('a', 'b', [], true);
+        $graph->addDependency('b', 'a', ['a_id'], true);
+        $graph->addDependency('a', 'unchanged');
+        $graph->addWarning('Collection warning.');
+
+        $subset = $graph->subset(['a' => true, 'b' => true]);
+        $records = $subset->records();
+
+        self::assertSame(['a', 'b'], array_keys($records));
+        self::assertSame(['b'], $records['a']->dependencies);
+        self::assertSame(['a'], $records['b']->dependencies);
+        self::assertSame('fingerprint-a', $records['a']->fingerprint);
+        self::assertSame('version-a', $records['a']->version);
+        self::assertSame(['payload'], $records['a']->binaryColumns);
+        self::assertSame('quoted_a', $records['a']->sqlTableName);
+        self::assertSame([], $subset->findCycles());
+        self::assertCount(1, $subset->deferredUpdates());
+        self::assertSame(['a_id' => 1], $subset->deferredUpdates()[0]->columns);
+        self::assertSame(['Collection warning.'], $subset->warnings());
+        self::assertSame(0, $graph->subset([])->count());
     }
 
     public function testFindCyclesDescribesEachCycleOnce(): void
