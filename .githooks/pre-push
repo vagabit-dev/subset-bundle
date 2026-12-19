@@ -1,0 +1,34 @@
+#!/bin/sh
+# pre-push: validates release tags vX.Y.Z against the tagged commit.
+# Enable once per clone with: make hooks (or git config core.hooksPath .githooks)
+zero=0000000000000000000000000000000000000000
+status=0
+fail() { echo "pre-push: $*" >&2; status=1; }
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$local_ref" in refs/tags/*) ;; *) continue ;; esac
+    [ "$local_sha" = "$zero" ] && continue          # tag deletion
+    tag=${local_ref#refs/tags/}
+    commit="${local_sha}^{commit}"                  # also works for annotated tags
+
+    # 1. tag format
+    if ! echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+        fail "tag '$tag' is not vMAJOR.MINOR.PATCH"; continue
+    fi
+    v=${tag#v}
+    ve=$(printf '%s' "$v" | sed 's/\./\\./g')        # escape dots for regex
+    changelog=$(git show "$commit:CHANGELOG.md" 2>/dev/null)
+
+    # 2. dated section heading
+    echo "$changelog" | grep -Eq "^## \[$ve\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" \
+        || fail "$tag: CHANGELOG.md has no '## [$v] - YYYY-MM-DD' section"
+
+    # 3. link reference at the bottom
+    echo "$changelog" | grep -Eq "^\[$ve\]: https://" \
+        || fail "$tag: CHANGELOG.md has no '[$v]: https://...' link reference"
+
+    # 4. composer.json must not hard-code a version
+    git show "$commit:composer.json" 2>/dev/null | grep -Eq '^[[:space:]]*"version"[[:space:]]*:' \
+        && fail "$tag: composer.json contains a \"version\" field; remove it (the tag is the version)"
+done
+exit $status

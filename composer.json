@@ -1,7 +1,6 @@
 {
     "name": "vagabit/subset-bundle",
     "description": "Export dependency-complete subset dumps from selected Doctrine entities.",
-    "version": "1.3.0",
     "type": "symfony-bundle",
     "keywords": ["doctrine", "symfony", "subset", "database-subsetting", "fixtures", "sql-dump", "csv-export", "anonymization"],
     "license": "MIT",
@@ -34,7 +33,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "1.0.x-dev"
+            "dev-main": "1.x-dev"
         }
     },
     "scripts": {

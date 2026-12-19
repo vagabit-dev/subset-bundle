@@ -51,3 +51,15 @@ make clean
 ```
 
 Use `make clean` to remove the named dependency volumes for PHP 8.1–8.5.
+
+## Releases
+
+The Git tag is the package version: `composer.json` has no `version` field, and Packagist reads versions from tags. To release, add a `## [X.Y.Z] - YYYY-MM-DD` section and a `[X.Y.Z]: https://...` compare link to `CHANGELOG.md`, commit, then tag the commit as `vX.Y.Z` and push the tag.
+
+Enable the repository's Git hooks once per clone:
+
+```bash
+make hooks
+```
+
+The `pre-push` hook in `.githooks/` checks each pushed tag against the tagged commit. The tag must match `vMAJOR.MINOR.PATCH` (a pre-release suffix such as `-rc.1` is allowed), `CHANGELOG.md` must contain the dated section and the link reference, and `composer.json` must not contain a `version` field. `git push --no-verify` skips the hook.

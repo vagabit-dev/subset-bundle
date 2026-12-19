@@ -84,6 +84,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supports PHP >= 8.1, Symfony 6.4 / 7.x / 8.x, Doctrine ORM 2.15+ / 3.x and DBAL 3.6+ / 4.x.
 - Docker Compose development environment, Makefile and GitHub Actions test workflow.
 
+[1.3.0]: https://github.com/vagabit-dev/subset-bundle/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/vagabit-dev/subset-bundle/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/vagabit-dev/subset-bundle/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/vagabit-dev/subset-bundle/compare/v1.0.0...v1.1.0

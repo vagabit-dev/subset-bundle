@@ -30,10 +30,13 @@ test-all: ## Run lowest, default, and highest dependency tests
 shell: build ## Open a shell in the selected PHP container
 	$(RUN) sh
 
+hooks: ## Enable the repository Git hooks (.githooks)
+	git config core.hooksPath .githooks
+
 clean: ## Remove the per-PHP vendor volumes
 	@for version in 8.1 8.2 8.3 8.4 8.5; do docker volume rm "vagabit-subset-vendor-$$version" 2>/dev/null || true; done
 
 _test: build
 	$(RUN) sh -lc 'composer update -q --no-scripts $(COMPOSER_FLAGS) && composer test:strict'
 
-.PHONY: help build test test-lowest test-highest test-all shell clean _test
+.PHONY: help build test test-lowest test-highest test-all shell hooks clean _test
