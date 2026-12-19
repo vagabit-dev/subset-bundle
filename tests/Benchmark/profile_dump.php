@@ -134,6 +134,9 @@ $accounts = [];
 
 try {
     $configuration = ORMSetup::createAttributeMetadataConfiguration([__DIR__.'/../Fixtures/Entity', __DIR__.'/Entity'], true);
+    if (PHP_VERSION_ID >= 80400 && method_exists($configuration, 'enableNativeLazyObjects')) {
+        $configuration->enableNativeLazyObjects(true);
+    }
     if (!Type::hasType(ProfileUuidType::NAME)) {
         Type::addType(ProfileUuidType::NAME, ProfileUuidType::class);
     }

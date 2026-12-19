@@ -41,6 +41,9 @@ final class SubsetDeleterBatchingTest extends TestCase
             Type::addType(ProfileUuidType::NAME, ProfileUuidType::class);
         }
         $configuration = ORMSetup::createAttributeMetadataConfiguration([__DIR__.'/../Fixtures/Entity', __DIR__.'/../Benchmark/Entity'], true);
+        if (PHP_VERSION_ID >= 80400 && method_exists($configuration, 'enableNativeLazyObjects')) {
+            $configuration->enableNativeLazyObjects(true);
+        }
         $configuration->setMiddlewares([new QueryCountingMiddleware($profiler)]);
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration);
         $entityManager = method_exists(EntityManager::class, 'create')

@@ -400,7 +400,7 @@ class SubsetDeleter
         ]);
     }
 
-    /** @param list<Record> $records @return array{string, list<mixed>, list<int>} */
+    /** @param list<Record> $records @return array{string, list<mixed>, list<int|ParameterType>} */
     private function batchPredicate(array $records, \Doctrine\DBAL\Platforms\AbstractPlatform $platform, bool $allColumns): array
     {
         $firstRecord = $records[0];
@@ -428,7 +428,7 @@ class SubsetDeleter
         return [$where, $parameters, $types];
     }
 
-    /** @return array{string, list<mixed>, list<int>} */
+    /** @return array{string, list<mixed>, list<int|ParameterType>} */
     private function predicate(Record $record, \Doctrine\DBAL\Platforms\AbstractPlatform $platform, bool $allColumns = false): array
     {
         $columns = $allColumns ? array_keys($record->columns) : $record->identifierColumns;
@@ -461,7 +461,7 @@ class SubsetDeleter
     }
 
     /** @param array<string, true>|null $binaryColumns */
-    private function parameterType(Record $record, string $column, mixed $value, ?array $binaryColumns = null): int
+    private function parameterType(Record $record, string $column, mixed $value, ?array $binaryColumns = null): int|ParameterType
     {
         $binaryColumns ??= array_fill_keys($record->binaryColumns, true);
 
