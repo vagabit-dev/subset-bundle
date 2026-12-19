@@ -117,12 +117,13 @@ final class SqlWriterTest extends TestCase
 
         $sql = (new SqlWriter())->write($graph, self::sqlitePlatform(), new DumpOptions(disableForeignKeys: false, insertBatchSize: 2));
 
+        // The graph emits independent rows table by table, so c4 joins the other countries. A batch never crosses
+        // another table or a different column list, and never exceeds the batch size.
         self::assertStringContainsString("INSERT INTO \"countries\" (\"id\", \"name\") VALUES\n(1, 'One'),\n(2, 'Two');\n", $sql);
-        // A batch never crosses another table or a different column list, and never exceeds the batch size.
-        self::assertStringContainsString("INSERT INTO \"countries\" (\"id\", \"name\") VALUES (3, 'Three');\n", $sql);
-        self::assertStringContainsString("INSERT INTO \"documents\" (\"id\", \"payload\") VALUES (1, X'01');\n", $sql);
-        self::assertStringContainsString("INSERT INTO \"countries\" (\"id\", \"name\") VALUES (4, 'Four');\n", $sql);
+        self::assertStringContainsString("INSERT INTO \"countries\" (\"id\", \"name\") VALUES\n(3, 'Three'),\n(4, 'Four');\n", $sql);
         self::assertStringContainsString("INSERT INTO \"countries\" (\"id\") VALUES (5);\n", $sql);
+        self::assertStringContainsString("INSERT INTO \"documents\" (\"id\", \"payload\") VALUES (1, X'01');\n", $sql);
+        self::assertSame(4, substr_count($sql, 'INSERT INTO'));
     }
 
     public function testDefaultBatchSizeAndOracleKeepOneRowPerInsert(): void

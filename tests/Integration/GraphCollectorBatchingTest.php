@@ -62,6 +62,15 @@ final class GraphCollectorBatchingTest extends TestCase
         self::assertSame($small, $large);
     }
 
+    public function testAutodiscoveryQueriesAreBatchedByAssociationAndLevel(): void
+    {
+        $small = $this->dumpUsersWithAutodiscovery(10);
+        $large = $this->dumpUsersWithAutodiscovery(150);
+
+        self::assertSame(1, $small[1]);
+        self::assertSame(1, $large[1]);
+    }
+
     public function testCompositeIdentifiersAreLoadedTogetherInSelectionOrder(): void
     {
         $entityManager = $this->createEntityManager();
@@ -213,6 +222,41 @@ final class GraphCollectorBatchingTest extends TestCase
         return $queries;
     }
 
+    /** @return array{int, int} total SQL queries and reverse-association query count */
+    private function dumpUsersWithAutodiscovery(int $count): array
+    {
+        $entityManager = $this->createEntityManager();
+        for ($index = 0; $index < $count; ++$index) {
+            $country = new Country('Country '.$index);
+            $address = new Address('Street '.$index, $country);
+            $account = new UserAccount(sprintf('user-%d@example.test', $index), $address);
+            foreach ([$country, $address, $account, new PurchaseOrder('PO-'.$index, $account)] as $entity) {
+                $entityManager->persist($entity);
+            }
+        }
+        $entityManager->flush();
+        $entityManager->clear();
+
+        $dump = new DumpConfig(
+            'autodiscovered-users',
+            entities: [new EntitySelection(UserAccount::class)],
+            options: new DumpOptions(autodiscovery: true, autodiscoveryDepth: 1),
+        );
+        $this->queries->count = 0;
+        $this->queries->statements = [];
+        $graph = (new GraphCollector(new MappingAccessor()))->collect($entityManager, $dump);
+        $queries = $this->queries->count;
+        $reverseQueries = count(array_filter(
+            $this->queries->statements,
+            static fn (string $statement): bool => str_contains(strtolower($statement), 'purchase_orders') && str_contains(strtolower($statement), 'user_accounts'),
+        ));
+
+        self::assertCount(4 * $count, $graph->records());
+        $entityManager->close();
+
+        return [$queries, $reverseQueries];
+    }
+
     private function assertImports(string $sql, int $count): void
     {
         $target = $this->createEntityManager();
@@ -254,10 +298,14 @@ final class QueryCounter extends AbstractLogger
 {
     public int $count = 0;
 
+    /** @var list<string> */
+    public array $statements = [];
+
     public function log($level, string|\Stringable $message, array $context = []): void
     {
         if (str_starts_with((string) $message, 'Executing')) {
             ++$this->count;
+            $this->statements[] = (string) ($context['sql'] ?? $message);
         }
     }
 }

@@ -24,6 +24,56 @@ final class DumpGraphTest extends TestCase
         ));
     }
 
+    public function testGroupsReadyRowsByTableToAllowMultiRowInserts(): void
+    {
+        $graph = new DumpGraph();
+        for ($index = 1; $index <= 3; ++$index) {
+            $graph->add(new Record('country:'.$index, 'country', ['id' => $index]));
+            $graph->add(new Record('user:'.$index, 'user', ['id' => $index], ['country:'.$index]));
+            $graph->add(new Record('order:'.$index, 'order', ['id' => $index], ['user:'.$index]));
+        }
+
+        self::assertSame(
+            ['country:1', 'country:2', 'country:3', 'user:1', 'user:2', 'user:3', 'order:1', 'order:2', 'order:3'],
+            array_map(static fn (Record $record): string => $record->key, $graph->orderedRecords()),
+        );
+    }
+
+    public function testOrdersRowsAroundAnUnresolvableCycle(): void
+    {
+        $graph = new DumpGraph();
+        $graph->add(new Record('child:1', 'child', ['id' => 1], ['one']));
+        $graph->add(new Record('one', 'items', ['id' => 1], ['two', 'base:1']));
+        $graph->add(new Record('two', 'items', ['id' => 2], ['one']));
+        $graph->add(new Record('base:1', 'base', ['id' => 1]));
+        $graph->add(new Record('child:2', 'child', ['id' => 2], ['two']));
+
+        $order = array_map(static fn (Record $record): string => $record->key, $graph->orderedRecords());
+        self::assertSame(['base:1', 'two', 'one', 'child:1', 'child:2'], $order);
+        self::assertSame([
+            'Unresolvable foreign-key cycle (non-nullable columns): one -> two -> one. Import with foreign-key checks disabled.',
+        ], $graph->warnings());
+    }
+
+    public function testKeepsNullabilityOfMergedDependencies(): void
+    {
+        $graph = new DumpGraph();
+        $graph->add(new Record('a', 't', ['id' => 1, 'b_id' => 2], [], ['id']));
+        $graph->add(new Record('b', 't', ['id' => 2, 'a_id' => 1], [], ['id']));
+        // Nullable edge without columns: ignored by findCycles(), but cannot be deferred.
+        $graph->addDependency('a', 'b', [], true);
+        $graph->addDependency('b', 'a', ['a_id'], true);
+        self::assertSame([], $graph->findCycles());
+        self::assertCount(1, $graph->deferredUpdates());
+        self::assertSame(['a_id' => 1], $graph->deferredUpdates()[0]->columns);
+
+        // A later non-nullable link makes the edge non-nullable for good.
+        $graph->addDependency('b', 'a', ['a_id'], false);
+        $graph->addDependency('b', 'a', ['a_id'], true);
+        self::assertSame([], $graph->deferredUpdates());
+        self::assertNotSame([], $graph->warnings());
+    }
+
     public function testFindCyclesDescribesEachCycleOnce(): void
     {
         $graph = new DumpGraph();
@@ -159,6 +209,32 @@ final class DumpGraphTest extends TestCase
         self::assertCount(2, $graph->orderedRecords());
         self::assertSame([
             'Unresolvable foreign-key cycle (non-nullable columns): one -> two -> one. Import with foreign-key checks disabled.',
+        ], $graph->warnings());
+    }
+
+    public function testKeepsExplicitWarningsAcrossOrderingAndGraphChanges(): void
+    {
+        $graph = new DumpGraph();
+        $graph->add(new Record('one', 'items', ['id' => 1], ['two']));
+        $graph->addWarning('Added before the graph was complete.');
+        $graph->add(new Record('two', 'items', ['id' => 2], ['one']));
+        $graph->orderedRecords();
+        $graph->addWarning('Added after ordering.');
+        $graph->addWarning('Added after ordering.');
+
+        $cycleWarning = 'Unresolvable foreign-key cycle (non-nullable columns): one -> two -> one. Import with foreign-key checks disabled.';
+        self::assertSame([
+            $cycleWarning,
+            'Added before the graph was complete.',
+            'Added after ordering.',
+        ], $graph->warnings());
+
+        $graph->add(new Record('three', 'items', ['id' => 3]));
+        $graph->addDependency('three', 'one');
+        self::assertSame([
+            $cycleWarning,
+            'Added before the graph was complete.',
+            'Added after ordering.',
         ], $graph->warnings());
     }
 }

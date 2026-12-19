@@ -40,6 +40,22 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('transaction')->defaultFalse()->end()
                         ->booleanNode('dump_unmapped_columns')->defaultTrue()->end()
                         ->integerNode('insert_batch_size')->min(1)->defaultValue(1)->end()
+                        ->booleanNode('autodiscovery')->defaultFalse()->end()
+                        ->variableNode('autodiscovery_depth')
+                            ->defaultValue(1)
+                            ->validate()
+                                ->ifTrue(static fn (mixed $value): bool => $value !== null && (!is_int($value) || $value < 1))
+                                ->thenInvalid('The autodiscovery_depth option must be null or an integer greater than or equal to one.')
+                            ->end()
+                        ->end()
+                        ->arrayNode('autodiscovery_exclude')
+                            ->scalarPrototype()->end()
+                            ->defaultValue([])
+                            ->validate()
+                                ->ifTrue(static fn (mixed $value): bool => !self::isValidAutodiscoveryExclude($value))
+                                ->thenInvalid('The autodiscovery_exclude option must be a list of non-empty class names.')
+                            ->end()
+                        ->end()
                     ->end()
                 ->end()
                 ->arrayNode('anonymization')
@@ -82,6 +98,20 @@ final class Configuration implements ConfigurationInterface
                                     ->booleanNode('transaction')->end()
                                     ->booleanNode('dump_unmapped_columns')->end()
                                     ->integerNode('insert_batch_size')->min(1)->end()
+                                    ->booleanNode('autodiscovery')->end()
+                                    ->variableNode('autodiscovery_depth')
+                                        ->validate()
+                                            ->ifTrue(static fn (mixed $value): bool => $value !== null && (!is_int($value) || $value < 1))
+                                            ->thenInvalid('The autodiscovery_depth option must be null or an integer greater than or equal to one.')
+                                        ->end()
+                                    ->end()
+                                    ->arrayNode('autodiscovery_exclude')
+                                        ->scalarPrototype()->end()
+                                        ->validate()
+                                            ->ifTrue(static fn (mixed $value): bool => !self::isValidAutodiscoveryExclude($value))
+                                            ->thenInvalid('The autodiscovery_exclude option must be a list of non-empty class names.')
+                                        ->end()
+                                    ->end()
                                 ->end()
                             ->end()
                             ->arrayNode('anonymization')
@@ -150,6 +180,21 @@ final class Configuration implements ConfigurationInterface
 
         foreach ($formats as $format) {
             if (!is_string($format) || $format === '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function isValidAutodiscoveryExclude(mixed $classes): bool
+    {
+        if (!is_array($classes) || !array_is_list($classes)) {
+            return false;
+        }
+
+        foreach ($classes as $class) {
+            if (!is_string($class) || trim($class) === '') {
                 return false;
             }
         }

@@ -27,6 +27,7 @@ final class VagabitSubsetExtension extends Extension
         $container->setParameter('vagabit_subset.output_dir', $config['output_dir']);
         $container->setParameter('vagabit_subset.format', $config['format']);
         $container->setParameter('vagabit_subset.csv_null_value', $config['csv_null_value']);
+        $container->setParameter('vagabit_subset.options', $container->getParameterBag()->resolveValue($config['options']));
         $container->setParameter('vagabit_subset.anonymization', $container->getParameterBag()->resolveValue($config['anonymization']));
         $container->setParameter('vagabit_subset.dumps', $this->createDumps($config, $container));
 

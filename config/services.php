@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Vagabit\SubsetBundle\Anonymization\Anonymizer;
 use Vagabit\SubsetBundle\Anonymization\FieldAnonymizerInterface;
+use Vagabit\SubsetBundle\Config\AdHocDumpFactory;
 use Vagabit\SubsetBundle\Config\DumpProviderInterface;
 use Vagabit\SubsetBundle\Config\DumpRegistry;
 use Vagabit\SubsetBundle\Command\SubsetImportCommand;
@@ -19,7 +20,10 @@ use Vagabit\SubsetBundle\Dumper\SqlWriter;
 use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
 use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
 use Vagabit\SubsetBundle\Exporter\SqlDumpExporter;
+use Vagabit\SubsetBundle\Profiling\QueryCountingMiddleware;
+use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 use Vagabit\SubsetBundle\Selection\IdFileReader;
+use Vagabit\SubsetBundle\Selection\IdListParser;
 use Vagabit\SubsetBundle\Selection\IdResolver;
 use Vagabit\SubsetBundle\Selection\IdSelectorInterface;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
@@ -32,11 +36,20 @@ return static function (ContainerConfigurator $container): void {
         ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception,Exporter/DumpExporterInterface.php,Exporter/ExportContext.php,Dumper/DeleteResult.php}');
 
     $services->set(MappingAccessor::class);
+    $services->set(SubsetProfiler::class);
+    $services->set(QueryCountingMiddleware::class)->tag('doctrine.middleware');
     $services->set(IdFileReader::class);
+    $services->set(IdListParser::class);
     $services->set(IdResolver::class)
         ->arg('$selectorServices', tagged_locator(IdSelectorInterface::class));
+    $services->set(AdHocDumpFactory::class)
+        ->arg('$globalOptions', '%vagabit_subset.options%')
+        ->arg('$globalAnonymization', '%vagabit_subset.anonymization%')
+        ->arg('$globalOutputDirectory', '%vagabit_subset.output_dir%')
+        ->arg('$defaultFormat', '%vagabit_subset.format%');
     $services->set(GraphCollector::class)
-        ->arg('$logger', service('logger')->ignoreOnInvalid());
+        ->arg('$logger', service('logger')->ignoreOnInvalid())
+        ->arg('$profiler', service(SubsetProfiler::class));
     $services->set(Anonymizer::class)
         ->arg('$logger', service('logger')->ignoreOnInvalid())
         ->arg('$customAnonymizers', tagged_locator(FieldAnonymizerInterface::class));
@@ -50,14 +63,20 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$logger', service('logger')->ignoreOnInvalid())
         ->arg('$globalAnonymization', '%vagabit_subset.anonymization%')
         ->arg('$exporters', tagged_iterator(DumpExporterInterface::class))
-        ->arg('$defaultFormat', '%vagabit_subset.format%');
-    $services->set(SubsetDeleter::class);
+        ->arg('$defaultFormat', '%vagabit_subset.format%')
+        ->arg('$profiler', service(SubsetProfiler::class));
+    $services->set(SubsetDeleter::class)
+        ->arg('$profiler', service(SubsetProfiler::class));
     $services->set(DumpRegistry::class)
         ->arg('$dumps', '%vagabit_subset.dumps%')
         ->arg('$providers', tagged_iterator(DumpProviderInterface::class));
     $services->set(SubsetDumpCommand::class)
+        ->arg('$adHocDumpFactory', service(AdHocDumpFactory::class))
+        ->arg('$idListParser', service(IdListParser::class))
+        ->arg('$profiler', service(SubsetProfiler::class))
         ->tag('console.command');
-    $services->set(SubsetImporter::class);
+    $services->set(SubsetImporter::class)
+        ->arg('$profiler', service(SubsetProfiler::class));
     $services->set(SubsetImportCommand::class)
         ->tag('console.command');
 };

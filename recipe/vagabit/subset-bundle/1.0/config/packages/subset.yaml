@@ -15,6 +15,9 @@ vagabit_subset:
     #     reset_sequences: false
     #     transaction: false
     #     dump_unmapped_columns: true # Include database columns not mapped by Doctrine.
+    #     autodiscovery: false # Find rows that reference roots through owning to-one associations.
+    #     autodiscovery_depth: 1 # null means unlimited reverse depth.
+    #     autodiscovery_exclude: [] # Entity classes never discovered backwards.
 
     # Optional global anonymization rules. Only listed fields are changed; fields without a strategy use default_strategy.
     # A field rule of null explicitly writes NULL instead of using the default strategy.
@@ -49,6 +52,9 @@ vagabit_subset:
     #             reset_sequences: false
     #             transaction: false
     #             dump_unmapped_columns: true
+    #             autodiscovery: true
+    #             autodiscovery_depth: 2
+    #             autodiscovery_exclude: [App\Entity\AuditLog]
     #         entities:
     #             # Include every row of this entity as a seed.
     #             - App\Entity\Country

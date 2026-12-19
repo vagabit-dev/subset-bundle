@@ -7,6 +7,7 @@ namespace Vagabit\SubsetBundle\Dumper;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Vagabit\SubsetBundle\Config\DumpConfig;
+use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 
 class SubsetImporter
 {
@@ -20,10 +21,16 @@ class SubsetImporter
         private readonly ManagerRegistry $managerRegistry,
         private readonly SubsetDumper $subsetDumper,
         private readonly SqlWriter $sqlWriter,
+        private readonly ?SubsetProfiler $profiler = null,
     ) {
     }
 
     public function import(DumpConfig $dump, ?string $inputDirectory = null, bool $disableForeignKeys = true): ImportResult
+    {
+        return $this->profiled('import', fn (): ImportResult => $this->importDump($dump, $inputDirectory, $disableForeignKeys));
+    }
+
+    private function importDump(DumpConfig $dump, ?string $inputDirectory, bool $disableForeignKeys): ImportResult
     {
         $formats = $this->subsetDumper->resolveFormats($dump);
         if (!in_array('sql', $formats, true)) {
@@ -123,6 +130,11 @@ class SubsetImporter
         }
 
         return new ImportResult($dump->name, $file, $statementCount);
+    }
+
+    private function profiled(string $phase, callable $operation): mixed
+    {
+        return $this->profiler === null ? $operation() : $this->profiler->measure($phase, $operation);
     }
 
     /**

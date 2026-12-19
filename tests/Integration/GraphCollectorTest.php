@@ -8,6 +8,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Vagabit\SubsetBundle\Config\EntitySelection;
@@ -18,6 +19,7 @@ use Vagabit\SubsetBundle\Dumper\GraphCollector;
 use Vagabit\SubsetBundle\Dumper\DumpProgressListenerInterface;
 use Vagabit\SubsetBundle\Dumper\MappingAccessor;
 use Vagabit\SubsetBundle\Dumper\SqlWriter;
+use Vagabit\SubsetBundle\Dumper\SubsetDumper;
 use Vagabit\SubsetBundle\Selection\IdSelectorInterface;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\AbstractBookItem;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\Address;
@@ -28,6 +30,7 @@ use Vagabit\SubsetBundle\Tests\Fixtures\Entity\Country;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\DigitalItem;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\EBookItem;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\JoinedItem;
+use Vagabit\SubsetBundle\Tests\Fixtures\Entity\ItemNote;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\LocaleMessage;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\OrderLine;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\Payment;
@@ -56,6 +59,157 @@ final class GraphCollectorTest extends TestCase
         if (isset($this->entityManager) && $this->entityManager->isOpen()) {
             $this->entityManager->close();
         }
+    }
+
+    public function testAutodiscoveryExpandsBackwardsToTheConfiguredDepth(): void
+    {
+        $country = new Country('Exampleland');
+        $sharedAddress = new Address('Main Street', $country);
+        $account = new UserAccount('orders@example.test', $sharedAddress);
+        $otherAccount = new UserAccount('other@example.test', $sharedAddress);
+        $firstOrder = new PurchaseOrder('PO-1', $account);
+        $secondOrder = new PurchaseOrder('PO-2', $account);
+        $line = new OrderLine('First line', $firstOrder);
+        $payment = new Payment('PAY-1', $firstOrder);
+        $refund = new PaymentRefund('REF-1', $payment);
+        foreach ([$country, $sharedAddress, $account, $otherAccount, $firstOrder, $secondOrder, $line, $payment, $refund] as $entity) {
+            $this->entityManager->persist($entity);
+        }
+        $this->entityManager->flush();
+
+        $collect = function (?int $depth): array {
+            $dump = new DumpConfig(
+                'autodiscovery-depth',
+                entities: [new EntitySelection(UserAccount::class, ids: [1])],
+                options: new DumpOptions(autodiscovery: true, autodiscoveryDepth: $depth),
+            );
+            $graph = (new GraphCollector(new MappingAccessor()))->collect($this->entityManager, $dump);
+            $counts = [];
+            foreach ($graph->records() as $record) {
+                $counts[$record->table] = ($counts[$record->table] ?? 0) + 1;
+            }
+
+            return $counts;
+        };
+
+        $depthOne = $collect(1);
+        self::assertSame(1, $depthOne['user_accounts'] ?? 0);
+        self::assertSame(2, $depthOne['purchase_orders'] ?? 0);
+        self::assertSame(0, $depthOne['order_lines'] ?? 0);
+        self::assertSame(0, $depthOne['payments'] ?? 0);
+
+        $depthTwo = $collect(2);
+        self::assertSame(1, $depthTwo['user_accounts'] ?? 0);
+        self::assertSame(2, $depthTwo['purchase_orders'] ?? 0);
+        self::assertSame(1, $depthTwo['order_lines'] ?? 0);
+        self::assertSame(1, $depthTwo['payments'] ?? 0);
+        self::assertSame(0, $depthTwo['payment_refunds'] ?? 0);
+
+        $unlimited = $collect(null);
+        self::assertSame(1, $unlimited['payment_refunds'] ?? 0);
+
+        $explicitAndAutomatic = new DumpConfig(
+            'explicit-and-automatic-referencing',
+            entities: [new EntitySelection(UserAccount::class, ids: [1], referencing: [new ReferencingSelection(PurchaseOrder::class)])],
+            options: new DumpOptions(autodiscovery: true, autodiscoveryDepth: 1),
+        );
+        $combinedGraph = (new GraphCollector(new MappingAccessor()))->collect($this->entityManager, $explicitAndAutomatic);
+        $combinedOrders = array_filter($combinedGraph->records(), static fn ($record): bool => $record->table === 'purchase_orders');
+        self::assertCount(2, $combinedOrders);
+    }
+
+    public function testAutodiscoveryExcludesClassesWithoutBlockingForwardDependencies(): void
+    {
+        $country = new Country('Exampleland');
+        $address = new Address('Main Street', $country);
+        $account = new UserAccount('orders@example.test', $address);
+        $otherAccount = new UserAccount('other@example.test', $address);
+        $firstOrder = new PurchaseOrder('PO-1', $account);
+        $secondOrder = new PurchaseOrder('PO-2', $account);
+        foreach ([$country, $address, $account, $otherAccount, $firstOrder, $secondOrder] as $entity) {
+            $this->entityManager->persist($entity);
+        }
+        $this->entityManager->flush();
+
+        $excludedDump = new DumpConfig(
+            'exclude-purchases',
+            entities: [new EntitySelection(UserAccount::class, ids: [1])],
+            options: new DumpOptions(autodiscovery: true, autodiscoveryDepth: null, autodiscoveryExclude: [PurchaseOrder::class]),
+        );
+        $excludedGraph = (new GraphCollector(new MappingAccessor()))->collect($this->entityManager, $excludedDump);
+        $excludedTables = array_map(static fn ($record): string => $record->table, array_values($excludedGraph->records()));
+        self::assertNotContains('purchase_orders', $excludedTables);
+
+        $forwardDump = new DumpConfig(
+            'forward-excluded-account',
+            entities: [new EntitySelection(PurchaseOrder::class, ids: [1])],
+            options: new DumpOptions(autodiscovery: true, autodiscoveryDepth: null, autodiscoveryExclude: [UserAccount::class]),
+        );
+        $forwardGraph = (new GraphCollector(new MappingAccessor()))->collect($this->entityManager, $forwardDump);
+        $forwardTables = array_map(static fn ($record): string => $record->table, array_values($forwardGraph->records()));
+        self::assertContains('user_accounts', $forwardTables);
+        self::assertSame(1, count(array_filter($forwardTables, static fn (string $table): bool => $table === 'user_accounts')));
+    }
+
+    public function testAutodiscoveryMatchesAssociationsTargetingAnInheritanceParent(): void
+    {
+        $book = new BookItem('A book', '9780000000001');
+        $note = new ItemNote('A note', $book);
+        $this->entityManager->persist($book);
+        $this->entityManager->persist($note);
+        $this->entityManager->flush();
+
+        $dump = new DumpConfig(
+            'inherited-autodiscovery',
+            entities: [new EntitySelection(BookItem::class, ids: [1])],
+            options: new DumpOptions(autodiscovery: true, autodiscoveryDepth: 1),
+        );
+        $graph = (new GraphCollector(new MappingAccessor()))->collect($this->entityManager, $dump);
+        $tables = array_map(static fn ($record): string => $record->table, array_values($graph->records()));
+
+        self::assertContains('item_notes', $tables);
+    }
+
+    public function testSummaryReportsCountsDepthAssociationsAndCutOffs(): void
+    {
+        $country = new Country('Exampleland');
+        $address = new Address('Main Street', $country);
+        $account = new UserAccount('orders@example.test', $address);
+        $order = new PurchaseOrder('PO-1', $account);
+        $line = new OrderLine('First line', $order);
+        $payment = new Payment('PAY-1', $order);
+        $refund = new PaymentRefund('REF-1', $payment);
+        foreach ([$country, $address, $account, $order, $line, $payment, $refund] as $entity) {
+            $this->entityManager->persist($entity);
+        }
+        $this->entityManager->flush();
+
+        $dump = new DumpConfig(
+            'summary',
+            entities: [new EntitySelection(UserAccount::class, ids: [1])],
+            options: new DumpOptions(autodiscovery: true, autodiscoveryDepth: 2),
+        );
+        $registry = $this->createMock(ManagerRegistry::class);
+        $registry->method('getManager')->willReturn($this->entityManager);
+        $dumper = new SubsetDumper(new GraphCollector(new MappingAccessor()), new SqlWriter(), $registry);
+
+        $report = $dumper->summarize($dump);
+
+        self::assertSame(6, $report->recordCount);
+        self::assertSame(2, $report->maxDepthReached);
+        self::assertSame(3, $report->levels);
+        self::assertSame(1, $report->countsByEntity[UserAccount::class]);
+        self::assertSame(1, $report->countsByDepth[0][UserAccount::class]);
+        self::assertSame(1, $report->countsByDepth[1][PurchaseOrder::class]);
+        self::assertSame(1, $report->countsByDepth[2][OrderLine::class]);
+        self::assertSame(1, $report->countsByDepth[2][Payment::class]);
+        self::assertSame(1, $report->associations[0]['rows']);
+        self::assertCount(1, $report->cutOffs);
+        self::assertSame(PaymentRefund::class, $report->cutOffs[0]['class']);
+        self::assertSame('payment', $report->cutOffs[0]['field']);
+        self::assertSame(1, $report->cutOffs[0]['rows']);
+        self::assertFalse($report->cutOffs[0]['nullable']);
+        self::assertTrue($report->hasNonNullableCutOffs());
     }
 
     public function testRecursivelyDumpsDependenciesJoinRowsAndImportsIntoAnEmptySchema(): void

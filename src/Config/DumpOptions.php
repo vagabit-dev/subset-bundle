@@ -24,6 +24,10 @@ final class DumpOptions
         // Number of rows per INSERT statement. 1 (the default) keeps one statement per row; larger values group
         // consecutive rows of the same table into multi-row INSERTs, which makes dumps smaller and imports faster.
         public readonly int $insertBatchSize = 1,
+        public readonly bool $autodiscovery = false,
+        public readonly ?int $autodiscoveryDepth = 1,
+        /** @var list<class-string> */
+        public readonly array $autodiscoveryExclude = [],
     ) {
         $mode = $followManyToManyMode ?? ($followManyToMany ? self::FOLLOW_MANY_TO_MANY_BOTH : self::FOLLOW_MANY_TO_MANY_NONE);
         if (!in_array($mode, [self::FOLLOW_MANY_TO_MANY_OWNING, self::FOLLOW_MANY_TO_MANY_BOTH, self::FOLLOW_MANY_TO_MANY_NONE], true)) {
@@ -34,6 +38,17 @@ final class DumpOptions
         }
         if ($insertBatchSize < 1) {
             throw new \InvalidArgumentException('The insert_batch_size option must be greater than zero.');
+        }
+        if ($autodiscoveryDepth !== null && $autodiscoveryDepth < 1) {
+            throw new \InvalidArgumentException('The autodiscovery_depth option must be null or greater than zero.');
+        }
+        if (!array_is_list($autodiscoveryExclude)) {
+            throw new \InvalidArgumentException('The autodiscovery_exclude option must be a list of non-empty class names.');
+        }
+        foreach ($autodiscoveryExclude as $class) {
+            if (!is_string($class) || trim($class) === '') {
+                throw new \InvalidArgumentException('The autodiscovery_exclude option must be a list of non-empty class names.');
+            }
         }
 
         $this->followManyToManyMode = $mode;
@@ -62,6 +77,21 @@ final class DumpOptions
             throw new \InvalidArgumentException('The insert_batch_size option must be an integer.');
         }
 
+        $autodiscovery = $options['autodiscovery'] ?? false;
+        if (!is_bool($autodiscovery)) {
+            throw new \InvalidArgumentException('The autodiscovery option must be a boolean.');
+        }
+
+        $autodiscoveryDepth = array_key_exists('autodiscovery_depth', $options) ? $options['autodiscovery_depth'] : 1;
+        if ($autodiscoveryDepth !== null && !is_int($autodiscoveryDepth)) {
+            throw new \InvalidArgumentException('The autodiscovery_depth option must be an integer or null.');
+        }
+
+        $autodiscoveryExclude = $options['autodiscovery_exclude'] ?? [];
+        if (!is_array($autodiscoveryExclude)) {
+            throw new \InvalidArgumentException('The autodiscovery_exclude option must be a list of non-empty class names.');
+        }
+
         return new self(
             (bool) ($options['disable_foreign_keys'] ?? true),
             $mode !== self::FOLLOW_MANY_TO_MANY_NONE,
@@ -71,6 +101,27 @@ final class DumpOptions
             $mode,
             (bool) ($options['dump_unmapped_columns'] ?? true),
             $insertBatchSize,
+            $autodiscovery,
+            $autodiscoveryDepth,
+            $autodiscoveryExclude,
+        );
+    }
+
+    /** @param list<string>|null $exclude */
+    public function withAutodiscovery(?bool $enabled, ?int $depth, bool $depthSet, ?array $exclude): self
+    {
+        return new self(
+            $this->disableForeignKeys,
+            $this->followManyToMany,
+            $this->resetSequences,
+            $this->transaction,
+            $this->maxRecords,
+            $this->followManyToManyMode,
+            $this->dumpUnmappedColumns,
+            $this->insertBatchSize,
+            $enabled ?? $this->autodiscovery,
+            $depthSet ? $depth : $this->autodiscoveryDepth,
+            $exclude ?? $this->autodiscoveryExclude,
         );
     }
 
@@ -89,6 +140,9 @@ final class DumpOptions
             'max_records' => $this->maxRecords,
             'dump_unmapped_columns' => $this->dumpUnmappedColumns,
             'insert_batch_size' => $this->insertBatchSize,
+            'autodiscovery' => $this->autodiscovery,
+            'autodiscovery_depth' => $this->autodiscoveryDepth,
+            'autodiscovery_exclude' => $this->autodiscoveryExclude,
         ];
     }
 }

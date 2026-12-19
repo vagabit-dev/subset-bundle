@@ -26,20 +26,38 @@ final class DumpGraph
     private array $dependencies = [];
 
     /**
-     * Column lists are kept as sets for the same reason; they are only turned into lists when needed.
+     * Foreign-key columns of nullable edges only (record key => dependency key => column set). Only nullable edges
+     * can be deferred or ignored by findCycles(), so non-nullable edges, the vast majority, store nothing here;
+     * an edge present in $dependencies but absent from this map is non-nullable.
      *
-     * @var array<string, array<string, array{columns: array<string, true>, nullable: bool}>>
+     * @var array<string, array<string, array<string, true>>>
      */
-    private array $dependencyMetadata = [];
+    private array $nullableDependencyColumns = [];
 
-    /** @var list<string> */
+    /**
+     * Warnings added explicitly through addWarning(); they survive graph changes and re-ordering.
+     *
+     * @var list<string>
+     */
     private array $warnings = [];
+
+    /**
+     * Warnings produced by the last ordering run; they are recomputed whenever the ordering is invalidated.
+     *
+     * @var list<string>
+     */
+    private array $orderingWarnings = [];
+
+    private ?DiscoveryReport $discoveryReport = null;
 
     /** @var list<Record>|null */
     private ?array $orderedRecordsCache = null;
 
     /** @var list<DeferredUpdate> */
     private array $deferredUpdatesCache = [];
+
+    /** @var array<string, array<string, true>> */
+    private array $deferredDependenciesCache = [];
 
     private bool $cycleLogged = false;
 
@@ -71,13 +89,20 @@ final class DumpGraph
             $this->dependencies[$key] = [];
         }
 
+        if ($record->dependencies === [] && $this->records[$key]->dependencies === [] && $this->dependencies[$key] === []) {
+            // Fast path (always taken for rows from the collector): nothing to synchronize.
+            $this->invalidateOrdering();
+
+            return;
+        }
+
         foreach ($record->dependencies as $dependency) {
             // A self-dependency is never an ordering constraint.
             if ($dependency === $key) {
                 continue;
             }
-            $this->dependencies[$key][$dependency] = true;
             $this->mergeDependencyMetadata($key, $dependency, [], false);
+            $this->dependencies[$key][$dependency] = true;
         }
 
         // Establish the invariant used by materialize(): right after add(), the stored dependency list equals the
@@ -91,6 +116,18 @@ final class DumpGraph
 
     private function materializeBinaryValues(Record $record): Record
     {
+        $hasResource = false;
+        foreach ($record->columns as $value) {
+            if (is_resource($value)) {
+                $hasResource = true;
+                break;
+            }
+        }
+        if (!$hasResource && $record->binaryColumns === []) {
+            // Most rows: keep the record as is instead of allocating an identical copy.
+            return $record;
+        }
+
         $columns = $record->columns;
         $binaryColumns = array_fill_keys($record->binaryColumns, true);
         foreach ($columns as $column => $value) {
@@ -138,6 +175,23 @@ final class DumpGraph
         return count($this->records);
     }
 
+    public function setDiscoveryReport(DiscoveryReport $report): void
+    {
+        $this->discoveryReport = $report;
+    }
+
+    public function discoveryReport(): ?DiscoveryReport
+    {
+        return $this->discoveryReport;
+    }
+
+    public function addWarning(string $warning): void
+    {
+        if (!in_array($warning, $this->warnings, true)) {
+            $this->warnings[] = $warning;
+        }
+    }
+
     /**
      * Columns of a record, without materializing its dependencies. Used by the collector for O(1) value lookups.
      *
@@ -155,7 +209,7 @@ final class DumpGraph
             return $this->orderedRecordsCache;
         }
 
-        $this->warnings = [];
+        $this->orderingWarnings = [];
         $this->cycleLogged = false;
         $records = $this->records();
         $adjacency = $this->dependencyAdjacency();
@@ -172,13 +226,13 @@ final class DumpGraph
                     if (!isset($members[$dependencyKey])) {
                         continue;
                     }
-                    $metadata = $this->dependencyMetadata[$recordKey][$dependencyKey] ?? ['columns' => [], 'nullable' => false];
-                    if (!$metadata['nullable'] || $metadata['columns'] === []) {
+                    $nullableColumns = $this->nullableDependencyColumns[$recordKey][$dependencyKey] ?? [];
+                    if ($nullableColumns === []) {
                         continue;
                     }
 
                     $record = $records[$recordKey];
-                    $columns = array_map('strval', array_keys($metadata['columns']));
+                    $columns = array_map('strval', array_keys($nullableColumns));
                     foreach ($columns as $column) {
                         if (!array_key_exists($column, $record->columns)) {
                             continue 2;
@@ -226,14 +280,88 @@ final class DumpGraph
                 $this->deferredUpdatesCache[] = new DeferredUpdate($record, $deferredColumns[$recordKey]);
             }
         }
+        $this->deferredDependenciesCache = $deferredEdges;
+
+        // Kahn's algorithm with one ready queue per table: the current table is drained before switching, so rows
+        // of the same table come out consecutively and writers can coalesce them into multi-row INSERTs. When every
+        // queue is empty but records remain, they are blocked by an unresolvable cycle; a depth-first walk from the
+        // first remaining record emits them (reporting the cycle) and the queues take over again. O(V + E).
+        $keys = array_keys($recordsForSort);
+        $position = array_flip($keys);
+        $tableOf = [];
+        $indegree = [];
+        $dependents = [];
+        $ready = [];
+        $readyHead = [];
+        foreach ($recordsForSort as $key => $record) {
+            $tableOf[$key] = $record->table;
+            $indegree[$key] = count($adjacency[$key]);
+            foreach ($adjacency[$key] as $dependencyKey) {
+                $dependents[$dependencyKey][] = $key;
+            }
+        }
+        foreach ($indegree as $key => $degree) {
+            if ($degree === 0) {
+                $ready[$tableOf[$key]][] = $key;
+                $readyHead[$tableOf[$key]] = 0;
+            }
+        }
 
         $state = [];
         $ordered = [];
-        foreach (array_keys($recordsForSort) as $key) {
-            if (($state[$key] ?? 0) === 2) {
+        $remaining = count($recordsForSort);
+        $emit = static function (int|string $key) use (&$state, &$ordered, &$remaining, &$indegree, &$ready, &$readyHead, $dependents, $tableOf, $recordsForSort): void {
+            $state[$key] = 2;
+            $ordered[] = $recordsForSort[$key];
+            --$remaining;
+            foreach ($dependents[$key] ?? [] as $dependent) {
+                if (--$indegree[$dependent] === 0 && !isset($state[$dependent])) {
+                    $table = $tableOf[$dependent];
+                    $ready[$table][] = $dependent;
+                    $readyHead[$table] ??= 0;
+                }
+            }
+        };
+        $peek = static function (int|string $table) use (&$ready, &$readyHead, &$state): int|string|null {
+            while ($readyHead[$table] < count($ready[$table])) {
+                $key = $ready[$table][$readyHead[$table]];
+                if (!isset($state[$key])) {
+                    return $key;
+                }
+                ++$readyHead[$table];
+            }
+
+            return null;
+        };
+
+        $currentTable = null;
+        $nextRoot = 0;
+        while ($remaining > 0) {
+            $key = $currentTable === null ? null : $peek($currentTable);
+            if ($key === null) {
+                // Switch to the table whose next ready record was added first, which keeps the output stable.
+                $currentTable = null;
+                $bestPosition = PHP_INT_MAX;
+                foreach (array_keys($ready) as $table) {
+                    $candidate = $peek($table);
+                    if ($candidate !== null && $position[$candidate] < $bestPosition) {
+                        $bestPosition = $position[$candidate];
+                        $currentTable = $table;
+                        $key = $candidate;
+                    }
+                }
+            }
+            if ($key !== null && $currentTable !== null) {
+                ++$readyHead[$currentTable];
+                $emit($key);
+
                 continue;
             }
 
+            while (isset($state[$keys[$nextRoot]])) {
+                ++$nextRoot;
+            }
+            $key = $keys[$nextRoot];
             $stack = [['key' => $key, 'dependency_index' => 0]];
             $state[$key] = 1;
             while ($stack !== []) {
@@ -250,7 +378,7 @@ final class DumpGraph
                         $path = array_map(static fn (array $frame): string => $frame['key'], $stack);
                         $cycle = array_slice($path, (int) array_search($dependency, $path, true));
                         $cycle[] = $dependency;
-                        $this->warnings[] = 'Unresolvable foreign-key cycle (non-nullable columns): '.implode(' -> ', $cycle).'. Import with foreign-key checks disabled.';
+                        $this->orderingWarnings[] = 'Unresolvable foreign-key cycle (non-nullable columns): '.implode(' -> ', $cycle).'. Import with foreign-key checks disabled.';
                         if (!$this->cycleLogged) {
                             $this->cycleLogged = true;
                             $this->logger?->debug('Dependency cycle detected: '.implode(' -> ', $cycle));
@@ -265,8 +393,7 @@ final class DumpGraph
                     continue;
                 }
 
-                $state[$currentKey] = 2;
-                $ordered[] = $recordsForSort[$currentKey];
+                $emit($currentKey);
                 array_pop($stack);
             }
         }
@@ -280,6 +407,14 @@ final class DumpGraph
         $this->orderedRecords();
 
         return $this->deferredUpdatesCache;
+    }
+
+    /** @return array<string, array<string, true>> */
+    public function deferredDependencies(): array
+    {
+        $this->orderedRecords();
+
+        return $this->deferredDependenciesCache;
     }
 
     /**
@@ -308,7 +443,7 @@ final class DumpGraph
     {
         $this->orderedRecords();
 
-        return array_values(array_unique($this->warnings));
+        return array_values(array_unique(array_merge($this->orderingWarnings, $this->warnings)));
     }
 
     /**
@@ -454,22 +589,26 @@ final class DumpGraph
     /** @param list<string> $columns */
     private function mergeDependencyMetadata(string $recordKey, string $dependencyKey, array $columns, bool $nullable): void
     {
-        if (!isset($this->dependencyMetadata[$recordKey][$dependencyKey])) {
-            $this->dependencyMetadata[$recordKey][$dependencyKey] = [
-                'columns' => array_fill_keys($columns, true),
-                'nullable' => $nullable,
-            ];
+        // An edge is nullable only while every link that produced it is nullable.
+        if (!$nullable) {
+            unset($this->nullableDependencyColumns[$recordKey][$dependencyKey]);
 
+            return;
+        }
+        if (!isset($this->dependencies[$recordKey][$dependencyKey])) {
+            $this->nullableDependencyColumns[$recordKey][$dependencyKey] = array_fill_keys($columns, true);
+
+            return;
+        }
+        if (!isset($this->nullableDependencyColumns[$recordKey][$dependencyKey])) {
+            // The existing edge is non-nullable and stays so.
             return;
         }
 
         // In-place set union instead of array_unique(array_merge()): O(columns) instead of rebuilding the list.
-        $metadata = &$this->dependencyMetadata[$recordKey][$dependencyKey];
         foreach ($columns as $column) {
-            $metadata['columns'][$column] = true;
+            $this->nullableDependencyColumns[$recordKey][$dependencyKey][$column] = true;
         }
-        $metadata['nullable'] = $metadata['nullable'] && $nullable;
-        unset($metadata);
     }
 
     /** @return array<string, list<string>> */
@@ -482,8 +621,7 @@ final class DumpGraph
                 if (!isset($this->records[$dependencyKey])) {
                     continue;
                 }
-                $metadata = $this->dependencyMetadata[$recordKey][$dependencyKey] ?? ['columns' => [], 'nullable' => false];
-                if ($onlyNonNullable && $metadata['nullable']) {
+                if ($onlyNonNullable && isset($this->nullableDependencyColumns[$recordKey][$dependencyKey])) {
                     continue;
                 }
                 $adjacency[$recordKey][] = $dependencyKey;
@@ -497,7 +635,8 @@ final class DumpGraph
     {
         $this->orderedRecordsCache = null;
         $this->deferredUpdatesCache = [];
-        $this->warnings = [];
+        $this->deferredDependenciesCache = [];
+        $this->orderingWarnings = [];
         $this->cycleLogged = false;
     }
 }

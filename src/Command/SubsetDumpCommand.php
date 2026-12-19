@@ -11,10 +11,15 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Vagabit\SubsetBundle\Config\AdHocDumpFactory;
+use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Config\DumpRegistry;
 use Vagabit\SubsetBundle\Dumper\DeleteResult;
+use Vagabit\SubsetBundle\Dumper\DiscoveryReport;
 use Vagabit\SubsetBundle\Dumper\SubsetDeleter;
 use Vagabit\SubsetBundle\Dumper\SubsetDumper;
+use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
+use Vagabit\SubsetBundle\Selection\IdListParser;
 
 #[AsCommand(name: 'vagabit:subset:dump', description: 'Export configured Doctrine entity selections and their dependencies.')]
 final class SubsetDumpCommand extends Command
@@ -23,6 +28,9 @@ final class SubsetDumpCommand extends Command
         private readonly DumpRegistry $dumpRegistry,
         private readonly SubsetDumper $subsetDumper,
         private readonly ?SubsetDeleter $subsetDeleter = null,
+        private readonly ?AdHocDumpFactory $adHocDumpFactory = null,
+        private readonly ?IdListParser $idListParser = null,
+        private readonly ?SubsetProfiler $profiler = null,
     ) {
         parent::__construct();
     }
@@ -40,7 +48,15 @@ final class SubsetDumpCommand extends Command
             ->addOption('force', null, InputOption::VALUE_NONE, 'Delete without asking for confirmation.')
             ->addOption('disable-foreign-keys', null, InputOption::VALUE_NONE, 'Disable foreign-key checks during deletion.')
             ->addOption('schema', null, InputOption::VALUE_NONE, 'Include the schema for all mapped tables.')
-            ->addOption('involved-schema', null, InputOption::VALUE_NONE, 'Include the schema only for tables involved in the dump.');
+            ->addOption('involved-schema', null, InputOption::VALUE_NONE, 'Include the schema only for tables involved in the dump.')
+            ->addOption('entity', null, InputOption::VALUE_REQUIRED, 'Select one entity class for this invocation.')
+            ->addOption('ids', null, InputOption::VALUE_REQUIRED, 'Comma-separated IDs; use field=value;field=value for composite IDs.')
+            ->addOption('autodiscovery', null, InputOption::VALUE_NONE, 'Enable reverse-reference autodiscovery for this invocation.')
+            ->addOption('no-autodiscovery', null, InputOption::VALUE_NONE, 'Disable reverse-reference autodiscovery for this invocation.')
+            ->addOption('autodiscovery-depth', null, InputOption::VALUE_REQUIRED, 'Set reverse discovery depth; use "null" or "unlimited" for no limit.')
+            ->addOption('autodiscovery-exclude', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Exclude entity classes from reverse discovery (repeat or comma-separate values).')
+            ->addOption('summary', null, InputOption::VALUE_NONE, 'Collect and summarize the selected subset without writing files.')
+            ->addOption('profile', null, InputOption::VALUE_NONE, 'Report phase timings, SQL query counts, and memory usage.');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -50,6 +66,18 @@ final class SubsetDumpCommand extends Command
         }
 
         $io = new SymfonyStyle($input, $output);
+        $profile = (bool) $input->getOption('profile');
+        if ($profile && $this->profiler === null) {
+            $io->error('Profiling is not configured.');
+
+            return Command::FAILURE;
+        }
+        $this->profiler?->reset();
+        if ($profile) {
+            $this->profiler?->enable();
+        } else {
+            $this->profiler?->disable();
+        }
         if ($input->getOption('schema') && $input->getOption('involved-schema')) {
             $io->error('Options "--schema" and "--involved-schema" cannot be used together.');
 
@@ -57,11 +85,22 @@ final class SubsetDumpCommand extends Command
         }
 
         $delete = (bool) $input->getOption('delete');
+        $entityClass = $input->getOption('entity');
+        $idsOption = $input->getOption('ids');
+        $argumentNames = $input->getArgument('dumps');
+        $summary = (bool) $input->getOption('summary');
+        $autodiscovery = (bool) $input->getOption('autodiscovery');
+        $noAutodiscovery = (bool) $input->getOption('no-autodiscovery');
         if (($input->getOption('disable-foreign-keys') && !$delete)
             || ($input->getOption('force') && !$delete)
             || ($delete && ($input->getOption('output-dir') || $input->getOption('format') !== [] || $input->getOption('schema') || $input->getOption('involved-schema') || $input->getOption('check-cycles')))
             || (!$delete && $input->getOption('check-cycles') && $input->getOption('dry-run'))
-            || ($input->getOption('list') && ($delete || $input->getOption('dry-run') || $input->getOption('force') || $input->getOption('disable-foreign-keys')))) {
+            || ($input->getOption('list') && ($delete || $input->getOption('dry-run') || $input->getOption('force') || $input->getOption('disable-foreign-keys') || $entityClass !== null || $idsOption !== null || $autodiscovery || $noAutodiscovery || $input->getOption('autodiscovery-depth') !== null || $input->getOption('autodiscovery-exclude') !== []))
+            || ($idsOption !== null && $entityClass === null)
+            || ($entityClass !== null && $idsOption === null)
+            || ($entityClass !== null && count($argumentNames) > 1)
+            || ($autodiscovery && $noAutodiscovery)
+            || ($summary && ($delete || $input->getOption('dry-run') || $input->getOption('format') !== [] || $input->getOption('output-dir') !== null || $input->getOption('schema') || $input->getOption('involved-schema') || $input->getOption('check-cycles') || $input->getOption('list')))) {
             $io->error('The selected options cannot be used together.');
 
             return Command::FAILURE;
@@ -78,18 +117,57 @@ final class SubsetDumpCommand extends Command
             return Command::SUCCESS;
         }
 
-        $names = $input->getArgument('dumps');
-        if ($names === []) {
-            $names = array_keys($all);
-        }
-        if ($names === []) {
-            $io->error('No subset dumps are configured.');
+        $dumps = [];
+        try {
+            if ($entityClass !== null) {
+                if (!is_string($entityClass) || trim($entityClass) === '') {
+                    throw new \InvalidArgumentException('The --entity option must contain a non-empty class name.');
+                }
+                if ($this->adHocDumpFactory === null || $this->idListParser === null) {
+                    throw new \RuntimeException('Ad-hoc entity selection is not configured.');
+                }
+                $ids = $this->idListParser->parse((string) $idsOption);
+                $base = $argumentNames === [] ? null : $this->dumpRegistry->get((string) $argumentNames[0]);
+                $dumps[] = $this->adHocDumpFactory->create($entityClass, $ids, $base);
+            } else {
+                $names = $argumentNames === [] ? array_keys($all) : $argumentNames;
+                if ($names === []) {
+                    $io->error('No subset dumps are configured.');
+
+                    return Command::FAILURE;
+                }
+                foreach ($names as $name) {
+                    $dumps[] = $this->dumpRegistry->get((string) $name);
+                }
+            }
+
+            $depthOption = $input->getOption('autodiscovery-depth');
+            $depthSet = $depthOption !== null;
+            $depth = $depthSet ? $this->parseAutodiscoveryDepth((string) $depthOption) : null;
+            $excludeOption = $input->getOption('autodiscovery-exclude');
+            $exclude = $excludeOption === [] ? null : $this->parseAutodiscoveryExclude($excludeOption);
+            $enabled = $autodiscovery ? true : ($noAutodiscovery ? false : null);
+            if ($enabled !== null || $depthSet || $exclude !== null) {
+                if ($this->adHocDumpFactory === null) {
+                    throw new \RuntimeException('Autodiscovery command overrides are not configured.');
+                }
+                foreach ($dumps as $index => $dump) {
+                    $dumps[$index] = $this->adHocDumpFactory->applyOverrides($dump, $enabled, $depth, $depthSet, $exclude);
+                }
+            }
+        } catch (\Throwable $exception) {
+            $io->error($exception->getMessage());
 
             return Command::FAILURE;
         }
 
         if ($input->getOption('check-cycles')) {
-            return $this->checkCycles($io, $names);
+            $status = $this->checkCycles($io, $dumps);
+            if ($profile && !$output->isQuiet()) {
+                $this->renderProfile($io);
+            }
+
+            return $status;
         }
 
         if ($delete && !$input->getOption('dry-run') && !$input->getOption('force') && !$input->isInteractive()) {
@@ -104,8 +182,14 @@ final class SubsetDumpCommand extends Command
             $schema = $input->getOption('schema')
                 ? SubsetDumper::SCHEMA_FULL
                 : ($input->getOption('involved-schema') ? SubsetDumper::SCHEMA_INVOLVED : null);
-            foreach ($names as $name) {
-                $dump = $this->dumpRegistry->get((string) $name);
+            foreach ($dumps as $dump) {
+                if ($summary) {
+                    $io->text(sprintf('Summarizing subset "%s"...', $dump->name));
+                    $report = $this->subsetDumper->summarize($dump, new ConsoleProgressListener($output));
+                    $this->renderSummary($io, $dump, $report);
+
+                    continue;
+                }
                 if ($delete) {
                     if ($input->isInteractive() && !$input->getOption('dry-run') && !$input->getOption('force')
                         && !$io->confirm(sprintf('Delete subset "%s"? This cannot be undone.', $dump->name), false)) {
@@ -150,7 +234,7 @@ final class SubsetDumpCommand extends Command
                 }
             }
 
-            if (!$output->isQuiet()) {
+            if (!$summary && !$output->isQuiet()) {
                 $summaryRows = [];
                 foreach ($results as $result) {
                     if ($result->entityCounts === []) {
@@ -184,7 +268,53 @@ final class SubsetDumpCommand extends Command
             return Command::FAILURE;
         }
 
+        if ($profile && !$output->isQuiet()) {
+            $this->renderProfile($io);
+        }
+
         return Command::SUCCESS;
+    }
+
+    private function renderProfile(SymfonyStyle $io): void
+    {
+        $report = $this->profiler?->report();
+        if ($report === null) {
+            return;
+        }
+
+        $rows = [];
+        foreach ($report['phases'] as $phase => $metrics) {
+            $rows[] = [
+                $phase,
+                $metrics['calls'],
+                $metrics['rows'],
+                number_format($metrics['time_ms'], 2),
+                $metrics['queries'],
+                $this->formatBytes($metrics['memory_bytes']),
+            ];
+        }
+
+        $io->section('Profile');
+        $io->table(['Phase', 'Calls', 'Rows', 'Time (ms)', 'Queries', 'Memory Δ'], $rows);
+        $io->text(sprintf(
+            'Total queries: %d | Peak memory: %s',
+            $report['total_queries'],
+            $this->formatBytes($report['peak_memory_bytes']),
+        ));
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        $units = ['B', 'KB', 'MB', 'GB'];
+        $size = (float) $bytes;
+        foreach ($units as $unit) {
+            if (abs($size) < 1024 || $unit === 'GB') {
+                return sprintf('%s %s', number_format($size, 2), $unit);
+            }
+            $size /= 1024;
+        }
+
+        return sprintf('%s GB', number_format($size, 2));
     }
 
     /** @param list<string> $formats */
@@ -219,13 +349,96 @@ final class SubsetDumpCommand extends Command
         return implode(', ', $formatted);
     }
 
-    /** @param list<string> $names */
-    private function checkCycles(SymfonyStyle $io, array $names): int
+    private function parseAutodiscoveryDepth(string $value): ?int
+    {
+        $value = trim($value);
+        if (in_array(strtolower($value), ['null', 'unlimited'], true)) {
+            return null;
+        }
+
+        if (!preg_match('/^[1-9][0-9]*$/D', $value)) {
+            throw new \InvalidArgumentException('The --autodiscovery-depth option must be a positive integer or "null".');
+        }
+        $depth = filter_var($value, FILTER_VALIDATE_INT);
+        if ($depth === false) {
+            throw new \InvalidArgumentException('The --autodiscovery-depth value is outside the supported integer range.');
+        }
+
+        return $depth;
+    }
+
+    /** @param list<string> $values @return list<string> */
+    private function parseAutodiscoveryExclude(array $values): array
+    {
+        $classes = [];
+        foreach ($values as $value) {
+            foreach (explode(',', $value) as $class) {
+                $class = trim($class);
+                if ($class === '') {
+                    throw new \InvalidArgumentException('The --autodiscovery-exclude option must contain non-empty class names.');
+                }
+                $classes[] = $class;
+            }
+        }
+
+        return array_values(array_unique($classes));
+    }
+
+    private function renderSummary(SymfonyStyle $io, DumpConfig $dump, DiscoveryReport $report): void
+    {
+        $io->section(sprintf('Summary: %s', $dump->name));
+        $entityRows = [];
+        foreach ($report->countsByEntity as $entity => $count) {
+            $entityRows[] = [$entity, $count];
+        }
+        $io->table(['Entity', 'Count'], $entityRows);
+
+        $depthRows = [];
+        foreach ($report->countsByDepth as $depth => $counts) {
+            foreach ($counts as $entity => $count) {
+                $depthRows[] = [$depth, $entity, $count];
+            }
+        }
+        $io->table(['Reverse depth', 'Entity', 'Count'], $depthRows);
+
+        $associationRows = array_map(
+            static fn (array $association): array => [
+                sprintf('%s::%s → %s', $association['class'], $association['field'], $association['target']),
+                $association['rows'],
+                $association['nullable'] ? 'Yes' : 'No',
+            ],
+            $report->associations,
+        );
+        $io->table(['Discovered association (Class::field → Target)', 'Rows', 'Nullable'], $associationRows);
+
+        $cutOffRows = array_map(
+            static fn (array $cutOff): array => [
+                sprintf('%s::%s → %s', $cutOff['class'], $cutOff['field'], $cutOff['target']),
+                $cutOff['rows'],
+                $cutOff['nullable'] ? 'Yes' : 'No',
+            ],
+            $report->cutOffs,
+        );
+        $io->section('Cut off at depth limit');
+        if ($cutOffRows === []) {
+            $io->text('None.');
+        } else {
+            $io->table(['Association', 'Rows', 'Nullable'], $cutOffRows);
+        }
+        $io->text(sprintf(
+            'Total records: %d; maximum reverse depth reached: %d; BFS levels: %d.',
+            $report->recordCount,
+            $report->maxDepthReached,
+            $report->levels,
+        ));
+    }
+
+    /** @param list<DumpConfig> $dumps */
+    private function checkCycles(SymfonyStyle $io, array $dumps): int
     {
         $found = false;
         try {
-            foreach ($names as $name) {
-                $dump = $this->dumpRegistry->get((string) $name);
+            foreach ($dumps as $dump) {
                 $cycles = $this->subsetDumper->findCycles($dump);
                 if ($cycles === []) {
                     $io->success(sprintf('No dependency cycles found in dump "%s".', $dump->name));

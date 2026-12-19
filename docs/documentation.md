@@ -24,9 +24,16 @@ vagabit_subset:
         transaction: false
         dump_unmapped_columns: true
         insert_batch_size: 1
+        autodiscovery: false
+        autodiscovery_depth: 1 # null means unlimited reverse depth.
+        autodiscovery_exclude: []
     dumps:
         orders:
             entity_manager: default
+            options:
+                autodiscovery: true
+                autodiscovery_depth: 2
+                autodiscovery_exclude: [App\Entity\AuditLog]
             entities:
                 - class: App\Entity\PurchaseOrder
                   ids: [42, 43]
@@ -67,6 +74,10 @@ entities:
 `where` uses Doctrine repository criteria (entity field names, not SQL fragments). Selection filters (`where` and `limit`) apply only to seed entities; `referencing` entities are found by their owning to-one or many-to-many associations to those seeds and are included regardless of seed filters. Their dependencies are recursively included as usual. Each `referencing` entry has a `class` and may have a `referenced` dot-separated association path from the seed entity. When omitted, the referencing entity must point to the seed; when specified, it must point to the entity reached through that path. The optional `property` restricts the match to a path of associations on the referencing class: intermediate segments are joined, and the final segment must be an owning to-one or many-to-many association. Both `referenced` and `property` accept dot-separated mapped association paths. Class-name strings remain supported as shorthand for `{class: ...}`. Set `follow_association: true` on a referencing entry to include all of each matched entity's associations, including inverse and to-many associations; it defaults to `false`. Many-to-many links discovered this way are followed regardless of `follow_many_to_many`. The associated entities then receive normal dependency expansion, so this option can expand the dump significantly.
 
 `follow_many_to_many` accepts `both`, `owning`, or `none`; the legacy booleans `true` and `false` remain supported as aliases for `both` and `none`. The default remains `both` for compatibility. `both` follows owning and inverse many-to-many collections and can expand the dump widely. `owning` follows many-to-many associations only from their owning side, retaining join rows for reachable owners while avoiding expansion from inverse-side seeds; it is the recommended setting when controlling dump growth. `none` omits many-to-many targets and join rows entirely. The setting can be provided globally or overridden per dump.
+
+`autodiscovery` finds rows that reference selected records through owning to-one associations. It defaults to `false`; `autodiscovery_depth` defaults to `1`, and may be set to `null` for unlimited reverse traversal. Roots have reverse depth `0`; rows discovered through a reference have depth `d + 1`. Only roots and rows discovered backwards are expanded in reverse, while every included row still follows its owning dependencies normally. This avoids walking backwards from forward-reached dependencies such as a shared customer or address. Many-to-many reverse discovery is not included; use `follow_many_to_many` for those links.
+
+`autodiscovery_exclude` is a list of entity class names that are never discovered backwards, including their subclasses. Excluded entities can still be included by an owning dependency from an already selected or discovered row. These options can be set globally or under an individual dump's `options`; the per-dump values override the global values. Explicit `referencing:` selections continue to work and are treated as reverse depth `1` when autodiscovery is enabled. `max_records` remains a safety cap for broad graphs.
 
 `max_records` is an optional positive integer that caps the number of exported table records, including join-table rows and rows from inherited entities. It can be set globally or per dump; `null` (the default) means unlimited. If the limit is exceeded, collection aborts with the current record count and counts by table instead of silently truncating the graph.
 
@@ -345,11 +356,33 @@ bin/console vagabit:subset:dump orders --delete
 bin/console vagabit:subset:dump orders --delete --force
 bin/console vagabit:subset:dump orders --delete --disable-foreign-keys
 bin/console vagabit:subset:dump orders --delete --dry-run
+bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42 --autodiscovery
+bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42,43,44 --autodiscovery-depth=2
+bin/console vagabit:subset:dump orders --autodiscovery --autodiscovery-depth=3 --autodiscovery-exclude='App\Entity\AuditLog'
+bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42 --autodiscovery --summary
+bin/console vagabit:subset:dump orders --summary
+bin/console vagabit:subset:dump orders --profile
 ```
 
 The output-directory override writes a format-specific destination for each selected dump (`<dump>.sql` for SQL and a `<dump>/` directory for CSV). The command displays every output path and a seed-entity progress bar; `-q` / `--quiet` suppresses all command output. An unknown dump or format is an error and returns a non-zero command status.
 
+`--profile` prints elapsed time, SQL query counts, row counts, and memory deltas for seed selection, graph traversal batches, ordering, and each exporter. It also reports total queries and peak memory. Nested phase values are inclusive and overlap; query counting is enabled only while the profile option is active. For representative results, use `--env=prod --no-debug` to avoid Doctrine's debug profiler retaining every query.
+
 `--dry-run` collects the configured graph but writes no export files. With `--delete`, it reports the number of matching rows without changing the database; no confirmation is needed for this read-only preview. `--delete` removes the selected records and their collected dependencies in a transaction, asking for confirmation before each dump. Use `--force` to skip confirmation; non-interactive deletion without `--force` is refused. `--disable-foreign-keys` is available only with `--delete` and asks the active platform to disable and restore its foreign-key checks. Delete mode cannot be combined with export-only options such as `--output-dir`, `--format`, `--schema`, or `--involved-schema`.
+
+`--entity` and `--ids` select one seed entity class and one or more of its identifiers for a single command. IDs are comma-separated, for example `--ids=42` or `--ids=42,43,44`. Without a dump name this builds an ad-hoc `adhoc` dump using the global output directory, format, options, and anonymization. With one dump name it replaces only that dump's entity selections, preserving its options, anonymization, manager, and output settings. `--ids` requires `--entity`, and `--entity` cannot be combined with multiple dump names.
+
+If the seed entity has a multi-column (composite) primary key, write each ID as `field=value` pairs separated by semicolons; commas still separate records. For an `OrderLine` identified by `order` and `line`:
+
+```bash
+bin/console vagabit:subset:dump --entity='App\Entity\OrderLine' --ids='order=1;line=2,order=1;line=3'
+```
+
+This selects two order lines, `(order 1, line 2)` and `(order 1, line 3)`, and matches the composite ID maps accepted by YAML `ids` and `ids_file`. Empty IDs and malformed pairs are rejected.
+
+`--autodiscovery` and `--no-autodiscovery` temporarily enable or disable discovery. `--autodiscovery-depth` accepts a positive integer or `null`/`unlimited`; `--autodiscovery-exclude` accepts repeated class names or comma-separated names and replaces the configured exclusion list for that run. These overrides apply to every selected dump. For deletion, cut-off non-nullable references make the operation fail before rows are removed; nullable cut-offs are reported as warnings.
+
+`--summary` collects the selected graph without anonymizing it or writing files. It reports counts per entity and reverse depth, discovered referencing associations, rows cut off by a finite depth limit, total records, maximum reverse depth, and BFS levels. It can be used with configured or ad-hoc selection, but not with `--delete`, `--dry-run`, `--format`, `--output-dir`, `--schema`, `--involved-schema`, or `--check-cycles`.
 
 Deletion is also available as the autowired `Vagabit\SubsetBundle\Dumper\SubsetDeleter` service. Its `delete(DumpConfig $dump, bool $dryRun = false, ?DumpProgressListenerInterface $progress = null, bool $disableForeignKeys = false): DeleteResult` method exposes the same preview and foreign-key behavior without a command; confirmation is a CLI concern. Deletion collects original database values without applying anonymization, so configured anonymization does not affect its predicates or source rows. `DeleteResult` provides the graph's `recordCount`, `entityCounts` and `warnings`, plus `deletedRows` (the actual affected rows, or the matching-row count for a dry run) and `dryRun`. Inject `SubsetDumper` and pass `dryRun: true` to its `dump()` method to preview an export without invoking exporters or writing files.
 

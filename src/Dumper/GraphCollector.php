@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vagabit\SubsetBundle\Dumper;
 
+use Doctrine\DBAL\Types\Type;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\PersistentCollection;
 use Doctrine\Persistence\Proxy;
@@ -13,6 +14,7 @@ use Vagabit\SubsetBundle\Anonymization\Anonymizer;
 use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Config\DumpOptions;
 use Vagabit\SubsetBundle\Config\EntitySelection;
+use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 use Vagabit\SubsetBundle\Selection\IdFileReader;
 use Vagabit\SubsetBundle\Selection\IdResolver;
 
@@ -63,6 +65,30 @@ final class GraphCollector
 
     /** @var array<int, true> */
     private array $followAssociationEntities = [];
+
+    /** @var array<string, int> */
+    private array $reverseDepth = [];
+
+    /** @var array<string, int> */
+    private array $seedDepthByEntityKey = [];
+
+    /** @var array<string, array{0: object, 1: int}> */
+    private array $pendingReverse = [];
+
+    /** @var array<string, int> */
+    private array $reverseExpandedDepth = [];
+
+    /** @var array<string, object> */
+    private array $entityObjectsByKey = [];
+
+    /** @var array<string, string> */
+    private array $entityClassesByKey = [];
+
+    /** @var array<string, array{class: string, field: string, target: string, nullable: bool, rows: array<string, true>}> */
+    private array $discoveredAssociations = [];
+
+    /** @var array<string, list<array{class: string, field: string, target: string, nullable: bool}>> */
+    private array $referencingIndex = [];
 
     /**
      * Entities that were discovered but whose rows have not been fetched yet.
@@ -128,6 +154,15 @@ final class GraphCollector
 
     private bool $dumpUnmappedColumns = true;
 
+    private bool $autodiscovery = false;
+
+    private ?int $autodiscoveryDepth = 1;
+
+    /** @var list<string> */
+    private array $autodiscoveryExclude = [];
+
+    private bool $countCutOffs = false;
+
     private readonly IdResolver $idResolver;
     private readonly Anonymizer $anonymizer;
     private AnonymizationConfig $anonymization;
@@ -137,6 +172,7 @@ final class GraphCollector
         ?IdResolver $idResolver = null,
         private readonly ?LoggerInterface $logger = null,
         ?Anonymizer $anonymizer = null,
+        private readonly ?SubsetProfiler $profiler = null,
     ) {
         $this->idResolver = $idResolver ?? new IdResolver(new IdFileReader());
         $this->anonymizer = $anonymizer ?? new Anonymizer($mappingAccessor, $logger);
@@ -147,12 +183,31 @@ final class GraphCollector
         DumpConfig $dump,
         ?DumpProgressListenerInterface $progress = null,
         ?AnonymizationConfig $anonymization = null,
+        bool $countCutOffs = false,
+    ): DumpGraph {
+        return $this->profiled('collect', fn (): DumpGraph => $this->collectGraph($entityManager, $dump, $progress, $anonymization, $countCutOffs));
+    }
+
+    private function collectGraph(
+        EntityManagerInterface $entityManager,
+        DumpConfig $dump,
+        ?DumpProgressListenerInterface $progress,
+        ?AnonymizationConfig $anonymization,
+        bool $countCutOffs,
     ): DumpGraph {
         $this->entityManager = $entityManager;
         $this->graph = new DumpGraph($this->logger);
         $this->entityTables = [];
         $this->visited = [];
         $this->followAssociationEntities = [];
+        $this->reverseDepth = [];
+        $this->seedDepthByEntityKey = [];
+        $this->pendingReverse = [];
+        $this->reverseExpandedDepth = [];
+        $this->entityObjectsByKey = [];
+        $this->entityClassesByKey = [];
+        $this->discoveredAssociations = [];
+        $this->referencingIndex = [];
         $this->pendingRows = [];
         $this->queue = new \SplQueue();
         $this->pendingDependencies = [];
@@ -171,60 +226,93 @@ final class GraphCollector
         $this->followManyToManyMode = $dump->options->followManyToManyMode;
         $this->dumpUnmappedColumns = $dump->options->dumpUnmappedColumns;
         $this->maxRecords = $dump->options->maxRecords;
+        $this->autodiscovery = $dump->options->autodiscovery;
+        $this->autodiscoveryDepth = $dump->options->autodiscoveryDepth;
+        $this->autodiscoveryExclude = $dump->options->autodiscoveryExclude;
+        $this->countCutOffs = $countCutOffs;
         $this->anonymization = $anonymization ?? $dump->anonymization;
-
-        $seeds = [];
-        foreach ($dump->entities as $selection) {
-            $selectionSeeds = [];
-            foreach ($this->selectEntities($selection) as $entity) {
-                $selectionSeeds[] = $entity;
-            }
-            $seen = [];
-            foreach ($selectionSeeds as $entity) {
-                $seeds[] = $entity;
-                $seen[spl_object_id($entity)] = true;
-            }
-            foreach ($this->selectReferencingEntities($selection, $selectionSeeds) as $entity) {
-                $id = spl_object_id($entity);
-                if (isset($seen[$id])) {
-                    continue;
-                }
-                $seen[$id] = true;
-                $seeds[] = $entity;
-            }
+        if ($this->autodiscovery) {
+            $this->buildReferencingIndex();
         }
 
-        $progress?->start(count($seeds));
-        try {
-            // Seeds are processed in chunks rather than one by one, so that the rows, proxies and join rows reachable
-            // from different seeds are fetched in shared batches. Progress still advances once per seed.
-            foreach (array_chunk($seeds, self::SEED_BATCH_SIZE) as $seedBatch) {
-                foreach ($seedBatch as $entity) {
-                    $this->logger?->debug('Collecting selected entity for SQL dump.', ['entity_class' => $entity::class]);
-                    $this->registerEntity($entity);
+        $seeds = $this->profiled('collect.seed_selection', function () use ($dump): array {
+            $seeds = [];
+            foreach ($dump->entities as $selection) {
+                $selectionSeeds = [];
+                foreach ($this->selectEntities($selection) as $entity) {
+                    $selectionSeeds[] = $entity;
+                    $this->recordSeedDepth($entity, 0);
                 }
-                $followed = array_values(array_filter(
-                    $seedBatch,
-                    fn (object $entity): bool => isset($this->followAssociationEntities[spl_object_id($entity)]),
-                ));
-                $this->initializeProxies($followed);
-                $this->initializeCollections($followed, true);
-                foreach ($followed as $entity) {
-                    $this->followAllAssociations($entity);
+                $seen = [];
+                foreach ($selectionSeeds as $entity) {
+                    $seeds[] = $entity;
+                    $seen[spl_object_id($entity)] = true;
                 }
-                $this->drainQueue();
-                foreach ($seedBatch as $_) {
-                    $progress?->advance();
+                foreach ($this->selectReferencingEntities($selection, $selectionSeeds) as $entity) {
+                    $id = spl_object_id($entity);
+                    if (isset($seen[$id])) {
+                        continue;
+                    }
+                    $seen[$id] = true;
+                    $seeds[] = $entity;
+                    $this->recordSeedDepth($entity, 1);
                 }
             }
-        } finally {
-            $progress?->finish();
-        }
 
+            return $seeds;
+        });
+
+        $this->profiled('collect.walk', function () use ($seeds, $progress): void {
+            $progress?->start(count($seeds));
+            try {
+                // Seeds are processed in chunks rather than one by one, so that the rows, proxies and join rows reachable
+                // from different seeds are fetched in shared batches. Progress still advances once per seed.
+                foreach (array_chunk($seeds, self::SEED_BATCH_SIZE) as $seedBatch) {
+                    foreach ($seedBatch as $entity) {
+                        $this->logger?->debug('Collecting selected entity for SQL dump.', ['entity_class' => $entity::class]);
+                        $entityKey = $this->registerEntity($entity);
+                        if ($this->autodiscovery) {
+                            $this->trackReverseEntity($entity, $entityKey, $this->seedDepthByEntityKey[$entityKey] ?? 0);
+                        } else {
+                            $this->reverseDepth[$entityKey] = $this->seedDepthByEntityKey[$entityKey] ?? 0;
+                        }
+                    }
+                    $followed = array_values(array_filter(
+                        $seedBatch,
+                        fn (object $entity): bool => isset($this->followAssociationEntities[spl_object_id($entity)]),
+                    ));
+                    $this->profiled('collect.proxies', fn () => $this->initializeProxies($followed));
+                    $this->profiled('collect.collections', fn () => $this->initializeCollections($followed, true));
+                    $this->profiled('collect.association_expansion', function () use ($followed): void {
+                        foreach ($followed as $entity) {
+                            $this->followAllAssociations($entity);
+                        }
+                    });
+                    $this->drainQueue($this->autodiscovery);
+                    foreach ($seedBatch as $_) {
+                        $progress?->advance();
+                    }
+                }
+                if ($this->autodiscovery) {
+                    $this->drainQueue();
+                }
+            } finally {
+                $progress?->finish();
+            }
+            $this->profiler?->addRows('collect.walk', $this->graph->count());
+        });
+
+        $this->profiler?->addRows('collect', $this->graph->count());
         $this->logger?->debug('Collected SQL dump graph.', ['dump' => $dump->name, 'record_count' => $this->graph->count()]);
-        $this->graph->orderedRecords();
+        $this->graph->setDiscoveryReport($this->profiled('collect.discovery_report', fn (): DiscoveryReport => $this->createDiscoveryReport()));
+        $this->profiled('collect.ordering', fn () => $this->graph->orderedRecords());
 
         return $this->graph;
+    }
+
+    private function profiled(string $phase, callable $operation): mixed
+    {
+        return $this->profiler === null ? $operation() : $this->profiler->measure($phase, $operation);
     }
 
     /** @return iterable<object> */
@@ -331,23 +419,16 @@ final class GraphCollector
                     }
 
                     $hasMatchingAssociation = true;
-                    foreach (array_chunk($targetSeeds, 500) as $batch) {
-                        $query = $this->entityManager->createQuery(sprintf(
-                            'SELECT DISTINCT r FROM %s r %s WHERE t IN (:seeds)',
-                            $class,
-                            $join,
-                        ));
-                        foreach ($query->setParameter('seeds', $batch)->getResult() as $entity) {
-                            $id = spl_object_id($entity);
-                            if ($referencingSelection->followAssociation) {
-                                $this->followAssociationEntities[$id] = true;
-                            }
-                            if (isset($seen[$id])) {
-                                continue;
-                            }
-                            $seen[$id] = true;
-                            $matches[] = $entity;
+                    foreach ($this->queryReferencingEntities($class, $join, $targetSeeds) as $entity) {
+                        $id = spl_object_id($entity);
+                        if ($referencingSelection->followAssociation) {
+                            $this->followAssociationEntities[$id] = true;
                         }
+                        if (isset($seen[$id])) {
+                            continue;
+                        }
+                        $seen[$id] = true;
+                        $matches[] = $entity;
                     }
                 }
             }
@@ -366,6 +447,377 @@ final class GraphCollector
         }
 
         return $matches;
+    }
+
+    /** @param list<object> $targets @return list<object> */
+    private function queryReferencingEntities(string $class, string $join, array $targets): array
+    {
+        if ($targets === []) {
+            return [];
+        }
+
+        $targetMetadata = $this->metadataForEntity($targets[0]);
+        $identifiers = $this->mappingAccessor->identifiers($targetMetadata);
+        $targetAssociations = $this->mappingAccessor->associations($targetMetadata);
+        $hasSingleColumnIdentifier = count($identifiers) === 1 && !isset($targetAssociations[$identifiers[0]]);
+        $matches = [];
+
+        if (!$hasSingleColumnIdentifier) {
+            foreach ($targets as $target) {
+                $query = $this->entityManager->createQuery(sprintf(
+                    'SELECT DISTINCT r FROM %s r %s WHERE t = :seed',
+                    $class,
+                    $join,
+                ));
+                foreach ($query->setParameter('seed', $target)->getResult() as $entity) {
+                    $matches[] = $entity;
+                }
+            }
+
+            return $matches;
+        }
+
+        foreach (array_chunk($targets, self::BATCH_SIZE) as $batch) {
+            $query = $this->entityManager->createQuery(sprintf(
+                'SELECT DISTINCT r FROM %s r %s WHERE t IN (:seeds)',
+                $class,
+                $join,
+            ));
+            foreach ($query->setParameter('seeds', $batch)->getResult() as $entity) {
+                $matches[] = $entity;
+            }
+        }
+
+        return $matches;
+    }
+
+    private function recordSeedDepth(object $entity, int $depth): void
+    {
+        $metadata = $this->metadataForEntity($entity);
+        $entityKey = $this->entityKey($metadata, $this->identifierValues($metadata, $entity));
+        if (!isset($this->seedDepthByEntityKey[$entityKey]) || $depth < $this->seedDepthByEntityKey[$entityKey]) {
+            $this->seedDepthByEntityKey[$entityKey] = $depth;
+        }
+    }
+
+    private function buildReferencingIndex(): void
+    {
+        $metadataFactory = $this->entityManager->getMetadataFactory();
+        foreach ($metadataFactory->getAllMetadata() as $metadata) {
+            $class = $this->mappingAccessor->className($metadata);
+            $mappedSuperclass = method_exists($metadata, 'isMappedSuperclass')
+                ? $metadata->isMappedSuperclass()
+                : (bool) $this->mappingAccessor->value($metadata, 'isMappedSuperclass', false);
+            if ($class === '' || $mappedSuperclass || $this->isAutodiscoveryExcluded($class)) {
+                continue;
+            }
+
+            foreach ($this->mappingAccessor->associations($metadata) as $field => $association) {
+                if (!$this->mappingAccessor->isOwning($association) || !$this->mappingAccessor->isToOne($association)) {
+                    continue;
+                }
+
+                $target = (string) $this->mappingAccessor->value($association, 'targetEntity', '');
+                if ($target === '') {
+                    continue;
+                }
+
+                $associationClass = (string) $this->mappingAccessor->value($association, 'sourceEntity', $class);
+                if ($associationClass === '' || $metadataFactory->isTransient($associationClass)) {
+                    $associationClass = $class;
+                }
+                if ($this->isAutodiscoveryExcluded($associationClass)) {
+                    continue;
+                }
+
+                $nullable = !(bool) $this->mappingAccessor->value($association, 'id', false);
+                foreach ($this->mappingAccessor->associationJoinColumns($association) as $joinColumn) {
+                    if ($this->mappingAccessor->value($joinColumn, 'nullable', true) === false) {
+                        $nullable = false;
+                        break;
+                    }
+                }
+
+                $this->referencingIndex[$target][$associationClass."\0".$field] = [
+                    'class' => $associationClass,
+                    'field' => (string) $field,
+                    'target' => $target,
+                    'nullable' => $nullable,
+                ];
+            }
+        }
+        foreach ($this->referencingIndex as $target => $associations) {
+            $this->referencingIndex[$target] = array_values($associations);
+        }
+    }
+
+    /** @param list<array{0: object, 1: int}> $batch */
+    private function discoverReferencing(array $batch): void
+    {
+        $groups = [];
+        foreach ($batch as [$entity, $depth]) {
+            if ($this->autodiscoveryDepth !== null && $depth >= $this->autodiscoveryDepth) {
+                continue;
+            }
+
+            $metadata = $this->metadataForEntity($entity);
+            $entityClass = $this->mappingAccessor->className($metadata);
+            $entityKey = $this->entityKey($metadata, $this->identifierValues($metadata, $entity));
+            foreach ($this->referencingIndex as $targetClass => $associations) {
+                if (!is_a($entityClass, $targetClass, true)) {
+                    continue;
+                }
+
+                foreach ($associations as $association) {
+                    $groupKey = $association['class']."\0".$association['field']."\0".($depth + 1);
+                    $groups[$groupKey]['association'] = $association;
+                    $groups[$groupKey]['depth'] = $depth + 1;
+                    $groups[$groupKey]['targets'][$entityKey] = $entity;
+                }
+            }
+        }
+
+        foreach ($groups as $group) {
+            $association = $group['association'];
+            foreach ($this->queryReferencingEntities(
+                $association['class'],
+                sprintf('JOIN r.%s t', $association['field']),
+                array_values($group['targets']),
+            ) as $entity) {
+                $metadata = $this->metadataForEntity($entity);
+                if ($this->isAutodiscoveryExcluded($this->mappingAccessor->className($metadata))) {
+                    continue;
+                }
+
+                $entityKey = $this->entityKey($metadata, $this->identifierValues($metadata, $entity));
+                $associationKey = $this->associationKey($association['class'], $association['field'], $association['target']);
+                $this->discoveredAssociations[$associationKey] ??= $association + ['rows' => []];
+                $this->discoveredAssociations[$associationKey]['rows'][$entityKey] = true;
+                $entityKey = $this->registerEntity($entity);
+                $this->trackReverseEntity($entity, $entityKey, $group['depth']);
+            }
+        }
+    }
+
+    private function associationKey(string $class, string $field, string $target): string
+    {
+        return $class."\0".$field."\0".$target;
+    }
+
+    /** @param array{class: string, field: string, target: string, nullable: bool} $association @param list<object> $targets */
+    private function countCutOffRows(array $association, array $targets): int
+    {
+        if ($targets === []) {
+            return 0;
+        }
+
+        $metadata = $this->entityManager->getClassMetadata($association['class']);
+        $identifiers = $this->mappingAccessor->identifiers($metadata);
+        $identifierAssociations = $this->mappingAccessor->associations($metadata);
+        $join = sprintf('JOIN r.%s t', $association['field']);
+        if (count($identifiers) === 1 && !isset($identifierAssociations[$identifiers[0]])) {
+            $count = 0;
+            foreach (array_chunk($targets, self::BATCH_SIZE) as $batch) {
+                $query = $this->entityManager->createQuery(sprintf(
+                    'SELECT COUNT(DISTINCT r.%s) FROM %s r %s WHERE t IN (:targets)',
+                    $identifiers[0],
+                    $association['class'],
+                    $join,
+                ));
+                $count += (int) $query->setParameter('targets', $batch)->getSingleScalarResult();
+            }
+
+            return max(0, $count - $this->countIncludedCutOffRows($association, $targets));
+        }
+
+        $matching = [];
+        foreach ($targets as $target) {
+            $query = $this->entityManager->createQuery(sprintf(
+                'SELECT DISTINCT r FROM %s r %s WHERE t = :target',
+                $association['class'],
+                $join,
+            ));
+            foreach ($query->setParameter('target', $target)->getResult() as $entity) {
+                $entityMetadata = $this->metadataForEntity($entity);
+                $entityKey = $this->entityKey($entityMetadata, $this->identifierValues($entityMetadata, $entity));
+                if (!isset($this->visited[$entityKey])) {
+                    $matching[$entityKey] = true;
+                }
+            }
+        }
+
+        return count($matching);
+    }
+
+    /** @param array{class: string, field: string, target: string, nullable: bool} $association @param list<object> $targets */
+    private function countIncludedCutOffRows(array $association, array $targets): int
+    {
+        $targetKeys = [];
+        foreach ($targets as $target) {
+            $metadata = $this->metadataForEntity($target);
+            $targetKeys[$this->entityKey($metadata, $this->identifierValues($metadata, $target))] = true;
+        }
+
+        $included = [];
+        foreach ($this->entityObjectsByKey as $entityKey => $entity) {
+            $metadata = $this->metadataForEntity($entity);
+            if (!is_a($this->mappingAccessor->className($metadata), $association['class'], true)) {
+                continue;
+            }
+            $target = $this->mappingAccessor->fieldValue($metadata, $entity, $association['field']);
+            if (!is_object($target)) {
+                continue;
+            }
+            $targetMetadata = $this->metadataForEntity($target);
+            $targetKey = $this->entityKey($targetMetadata, $this->identifierValues($targetMetadata, $target));
+            if (isset($targetKeys[$targetKey])) {
+                $included[$entityKey] = true;
+            }
+        }
+
+        return count($included);
+    }
+
+    /** @return list<array{class: string, field: string, target: string, rows: int, nullable: bool}> */
+    private function cutOffAssociations(): array
+    {
+        if (!$this->autodiscovery || !$this->countCutOffs || $this->autodiscoveryDepth === null) {
+            return [];
+        }
+
+        $groups = [];
+        foreach ($this->reverseDepth as $entityKey => $depth) {
+            if ($depth !== $this->autodiscoveryDepth || !isset($this->entityObjectsByKey[$entityKey])) {
+                continue;
+            }
+
+            $entity = $this->entityObjectsByKey[$entityKey];
+            $metadata = $this->metadataForEntity($entity);
+            $entityClass = $this->mappingAccessor->className($metadata);
+            foreach ($this->referencingIndex as $targetClass => $associations) {
+                if (!is_a($entityClass, $targetClass, true)) {
+                    continue;
+                }
+
+                foreach ($associations as $association) {
+                    $key = $this->associationKey($association['class'], $association['field'], $association['target']);
+                    $groups[$key]['association'] = $association;
+                    $groups[$key]['targets'][$entityKey] = $entity;
+                }
+            }
+        }
+
+        $cutOffs = [];
+        foreach ($groups as $group) {
+            $association = $group['association'];
+            $rows = $this->countCutOffRows($association, array_values($group['targets']));
+            if ($rows === 0) {
+                continue;
+            }
+
+            $cutOffs[] = $association + ['rows' => $rows];
+        }
+
+        usort($cutOffs, static fn (array $left, array $right): int => [$left['class'], $left['field']] <=> [$right['class'], $right['field']]);
+
+        return $cutOffs;
+    }
+
+    private function createDiscoveryReport(): DiscoveryReport
+    {
+        $countsByEntity = [];
+        foreach ($this->entityClassesByKey as $class) {
+            $countsByEntity[$class] = ($countsByEntity[$class] ?? 0) + 1;
+        }
+        ksort($countsByEntity);
+
+        $countsByDepth = [];
+        foreach ($this->reverseDepth as $entityKey => $depth) {
+            if (!isset($this->entityClassesByKey[$entityKey])) {
+                continue;
+            }
+            $class = $this->entityClassesByKey[$entityKey];
+            $countsByDepth[$depth][$class] = ($countsByDepth[$depth][$class] ?? 0) + 1;
+        }
+        ksort($countsByDepth);
+        foreach ($countsByDepth as &$counts) {
+            ksort($counts);
+        }
+        unset($counts);
+
+        $associations = [];
+        foreach ($this->discoveredAssociations as $association) {
+            $associations[] = [
+                'class' => $association['class'],
+                'field' => $association['field'],
+                'target' => $association['target'],
+                'rows' => count($association['rows']),
+                'nullable' => $association['nullable'],
+            ];
+        }
+        usort($associations, static fn (array $left, array $right): int => [$left['class'], $left['field']] <=> [$right['class'], $right['field']]);
+
+        $depths = array_values($this->reverseDepth);
+        $maxDepth = $depths === [] ? 0 : max($depths);
+
+        return new DiscoveryReport(
+            $this->graph->count(),
+            $maxDepth,
+            $depths === [] ? 0 : $maxDepth + 1,
+            $countsByEntity,
+            $countsByDepth,
+            $associations,
+            $this->cutOffAssociations(),
+        );
+    }
+
+    private function trackReverseEntity(object $entity, string $entityKey, int $depth): void
+    {
+        $depth = min($depth, $this->seedDepthByEntityKey[$entityKey] ?? $depth);
+        if (isset($this->reverseDepth[$entityKey]) && $this->reverseDepth[$entityKey] < $depth) {
+            $depth = $this->reverseDepth[$entityKey];
+        } else {
+            $this->reverseDepth[$entityKey] = $depth;
+        }
+
+        if (($this->autodiscoveryDepth !== null && $depth >= $this->autodiscoveryDepth)
+            || (isset($this->reverseExpandedDepth[$entityKey]) && $this->reverseExpandedDepth[$entityKey] <= $depth)
+        ) {
+            return;
+        }
+
+        $this->pendingReverse[$entityKey] = [$entity, $depth];
+    }
+
+    private function expandPendingReverse(): void
+    {
+        if ($this->pendingReverse === []) {
+            return;
+        }
+
+        $depth = min(array_map(static fn (array $item): int => $item[1], $this->pendingReverse));
+        $batch = [];
+        foreach ($this->pendingReverse as $entityKey => [$entity, $entityDepth]) {
+            if ($entityDepth !== $depth) {
+                continue;
+            }
+            unset($this->pendingReverse[$entityKey]);
+            $this->reverseExpandedDepth[$entityKey] = $depth;
+            $batch[] = [$entity, $depth];
+        }
+
+        $this->discoverReferencing($batch);
+    }
+
+    private function isAutodiscoveryExcluded(string $class): bool
+    {
+        foreach ($this->autodiscoveryExclude as $excludedClass) {
+            if ($class === $excludedClass || is_a($class, $excludedClass, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function followAllAssociations(object $entity): void
@@ -761,6 +1213,10 @@ final class GraphCollector
         $identifier = $this->identifierValues($metadata, $entity);
         $entityKey = $this->entityKey($metadata, $identifier);
         $this->entityKeys[$entity] = $entityKey;
+        $this->entityClassesByKey[$entityKey] ??= $this->mappingAccessor->className($metadata);
+        if ($this->autodiscovery && $this->countCutOffs) {
+            $this->entityObjectsByKey[$entityKey] ??= $entity;
+        }
         if (isset($this->visited[$entityKey])) {
             return $entityKey;
         }
@@ -781,20 +1237,29 @@ final class GraphCollector
      *     discovers the entities of the following level.
      * The loop is iterative, so long association chains do not grow the call stack.
      */
-    private function drainQueue(): void
+    private function drainQueue(bool $deferReverseDiscovery = false): void
     {
         while (true) {
             if ($this->pendingRows !== []) {
-                $this->flushPendingRows();
+                $this->profiled('collect.rows', function (): void {
+                    $recordCount = $this->graph->count();
+                    $this->flushPendingRows();
+                    $this->profiler?->addRows('collect.rows', $this->graph->count() - $recordCount);
+                });
             }
-            $this->flushPendingLinks();
+            $this->profiled('collect.links', fn () => $this->flushPendingLinks());
 
             if ($this->queue->isEmpty()) {
-                if ($this->pendingRows === []) {
-                    return;
+                if ($this->pendingRows !== []) {
+                    continue;
                 }
 
-                continue;
+                if ($this->pendingReverse !== [] && !$deferReverseDiscovery) {
+                    $this->expandPendingReverse();
+                    continue;
+                }
+
+                return;
             }
 
             $batch = [];
@@ -802,10 +1267,15 @@ final class GraphCollector
                 $batch[] = $this->queue->dequeue();
             }
             $entities = array_map(static fn (array $item): object => $item[0], $batch);
-            $this->initializeProxies($entities);
-            $this->initializeCollections($entities, false);
-            foreach ($batch as [$entity, $metadata, $entityKey]) {
-                $this->expandEntity($entity, $metadata, $entityKey);
+            $this->profiled('collect.proxies', fn () => $this->initializeProxies($entities));
+            $this->profiled('collect.collections', fn () => $this->initializeCollections($entities, false));
+            $this->profiled('collect.association_expansion', function () use ($batch): void {
+                foreach ($batch as [$entity, $metadata, $entityKey]) {
+                    $this->expandEntity($entity, $metadata, $entityKey);
+                }
+            });
+            if (!$deferReverseDiscovery) {
+                $this->profiled('collect.reverse_discovery', fn () => $this->expandPendingReverse());
             }
         }
     }
@@ -1052,7 +1522,7 @@ final class GraphCollector
      * Mapping-only information about the tables of an entity class, computed once per class instead of once per row
      * (hierarchy sorting, field maps, quoted names, binary columns, generator type...).
      *
-     * @return array{tables: list<array<string, mixed>>, fallbackIdentifiers: list<array{0: string, 1: string}>}
+     * @return array{tables: list<array<string, mixed>>, fallbackIdentifiers: list<array{0: string, 1: string, 2: string}>}
      */
     private function entityPlan(object $metadata): array
     {
@@ -1090,7 +1560,12 @@ final class GraphCollector
             $fields = $this->mappingAccessor->fields($tableMetadata);
             $identifiers = [];
             foreach ($this->mappingAccessor->identifiers($tableMetadata) as $field) {
-                $identifiers[] = [$field, $this->mappingAccessor->columnName($fields[$field] ?? null, $field)];
+                $fieldMapping = $fields[$field] ?? null;
+                $identifiers[] = [
+                    $field,
+                    $this->mappingAccessor->columnName($fieldMapping, $field),
+                    (string) $this->mappingAccessor->value($fieldMapping, 'type', ''),
+                ];
             }
 
             $binaryColumns = [];
@@ -1154,7 +1629,12 @@ final class GraphCollector
         $fallbackIdentifiers = [];
         $concreteFields = $this->mappingAccessor->fields($metadata);
         foreach ($this->mappingAccessor->identifiers($metadata) as $field) {
-            $fallbackIdentifiers[] = [$field, $this->mappingAccessor->columnName($concreteFields[$field] ?? null, $field)];
+            $fieldMapping = $concreteFields[$field] ?? null;
+            $fallbackIdentifiers[] = [
+                $field,
+                $this->mappingAccessor->columnName($fieldMapping, $field),
+                (string) $this->mappingAccessor->value($fieldMapping, 'type', ''),
+            ];
         }
 
         return $this->entityPlans[$class] = ['tables' => $tables, 'fallbackIdentifiers' => $fallbackIdentifiers];
@@ -1162,27 +1642,32 @@ final class GraphCollector
 
     /**
      * @param array<string, mixed> $table
-     * @param array{fallbackIdentifiers: list<array{0: string, 1: string}>} $plan
+     * @param array{fallbackIdentifiers: list<array{0: string, 1: string, 2: string}>} $plan
      * @param array<string, mixed> $identifier
      * @return array<string, mixed>
      */
     private function identifierCriteria(array $table, array $plan, array $identifier): array
     {
         $criteria = [];
-        foreach ($table['identifiers'] as [$field, $column]) {
+        foreach ($table['identifiers'] as [$field, $column, $type]) {
             $value = $identifier[$field] ?? null;
             if ($value === null && !array_key_exists($field, $identifier)) {
                 continue;
             }
-            $criteria[$column] = $value;
+            $criteria[$column] = $this->databaseIdentifierValue($value, $type);
         }
         if ($criteria === []) {
-            foreach ($plan['fallbackIdentifiers'] as [$field, $column]) {
-                $criteria[$column] = $identifier[$field] ?? null;
+            foreach ($plan['fallbackIdentifiers'] as [$field, $column, $type]) {
+                $criteria[$column] = $this->databaseIdentifierValue($identifier[$field] ?? null, $type);
             }
         }
 
         return $criteria;
+    }
+
+    private function databaseIdentifierValue(mixed $value, string $type): mixed
+    {
+        return $type === '' ? $value : Type::getType($type)->convertToDatabaseValue($value, $this->platform());
     }
 
     /**
@@ -1488,7 +1973,11 @@ final class GraphCollector
         }
 
         if ($this->pendingJoinRows !== []) {
-            $this->flushJoinRows();
+            $this->profiled('collect.join_rows', function (): void {
+                $recordCount = $this->graph->count();
+                $this->flushJoinRows();
+                $this->profiler?->addRows('collect.join_rows', $this->graph->count() - $recordCount);
+            });
         }
     }
 

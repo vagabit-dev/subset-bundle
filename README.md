@@ -20,7 +20,7 @@ The SQL format is intended for fixture creation, focused database analysis or cu
 ## Features
 
 - Select seed records with inline IDs, ID files, Doctrine criteria, or custom selectors, and control the scope with limits.
-- Recursively include related records through owning associations, with configurable many-to-many and incoming-reference traversal (configurable)
+- Recursively include owning dependencies and optionally discover incoming to-one references to a configurable depth, with exclusions and many-to-many controls.
 - Export dependency-ordered SQL `INSERT` statements or one CSV file per table, combine formats in a single run using the same collected subset graph, and add formats with custom exporters.
 - Include the full mapped schema or only the schema for tables involved in a SQL export.
 - Anonymize configured fields with fixed, field-based, templated, HMAC, null, or custom strategies without changing source data.
@@ -101,13 +101,35 @@ bin/console vagabit:subset:dump --list
 bin/console vagabit:subset:dump customer_orders
 bin/console vagabit:subset:dump customer_orders --dry-run
 bin/console vagabit:subset:dump customer_orders --delete
+bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42 --autodiscovery
+bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42,43 --autodiscovery --summary
 ```
+
+`--ids` takes the IDs of the `--entity` class, separated by commas. Only if that entity has a multi-column primary key, write each ID as `field=value` pairs joined by `;` (commas still separate records):
+
+```bash
+bin/console vagabit:subset:dump --entity='App\Entity\OrderLine' --ids='order=1;line=2,order=1;line=3'
+```
+
+Configure `autodiscovery`, `autodiscovery_depth` (default `1`, or `null` for unlimited), and `autodiscovery_exclude` globally or per dump. The `--entity`/`--ids` options run an ad-hoc dump or replace the roots of one named dump; `--summary` reports entity counts, reverse depths, discovered associations, and rows left beyond the depth limit without writing files. See the [command and configuration documentation](docs/documentation.md#commands) for details and delete-safety behavior.
 
 The SQL file is written to `var/subsets/customer_orders.sql`. To load it into a target environment, configure that application's database connection and run:
 
 ```bash
 bin/console vagabit:subset:import customer_orders --force
 ```
+
+## Profiling
+
+Use `--profile` to print elapsed time, SQL query counts, row counts, and memory deltas for collection phases and each exporter. For comparable measurements, run with `--env=prod --no-debug` so debug query logging does not retain every SQL statement:
+
+```bash
+bin/console vagabit:subset:dump customer_orders --profile --env=prod --no-debug
+```
+
+Nested phase measurements are inclusive, so their times and query counts overlap and should not be summed. Query counting is active only during a profiled command run.
+
+To profile the bundle against its SQLite fixtures, run `php tests/Benchmark/profile_dump.php 100 1` (row count and insert batch size are configurable); add `--cycle` to include nullable cyclic references.
 
 ## Documentation
 

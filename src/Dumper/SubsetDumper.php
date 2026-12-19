@@ -13,6 +13,7 @@ use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
 use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
 use Vagabit\SubsetBundle\Exporter\ExportContext;
 use Vagabit\SubsetBundle\Exporter\SqlDumpExporter;
+use Vagabit\SubsetBundle\Profiling\SubsetProfiler;
 
 class SubsetDumper
 {
@@ -35,6 +36,7 @@ class SubsetDumper
         ?SchemaWriter $schemaWriter = null,
         ?iterable $exporters = null,
         private readonly string|array $defaultFormat = 'sql',
+        private readonly ?SubsetProfiler $profiler = null,
     ) {
         $this->globalAnonymization = $globalAnonymization instanceof AnonymizationConfig
             ? $globalAnonymization
@@ -126,7 +128,11 @@ class SubsetDumper
         $graph = $this->collect($dump, $progress);
         if (!$dryRun) {
             foreach ($formats as $selectedFormat) {
-                $this->exporters[$selectedFormat]->export($graph, $contexts[$selectedFormat]);
+                $phase = 'export.'.$selectedFormat;
+                $this->profiled($phase, function () use ($selectedFormat, $contexts, $graph, $phase): void {
+                    $this->exporters[$selectedFormat]->export($graph, $contexts[$selectedFormat]);
+                    $this->profiler?->addRows($phase, $graph->count());
+                });
             }
         }
 
@@ -138,8 +144,12 @@ class SubsetDumper
         return $result;
     }
 
-    public function collect(DumpConfig $dump, ?DumpProgressListenerInterface $progress = null, bool $anonymize = true): DumpGraph
-    {
+    public function collect(
+        DumpConfig $dump,
+        ?DumpProgressListenerInterface $progress = null,
+        bool $anonymize = true,
+        bool $countCutOffs = false,
+    ): DumpGraph {
         $manager = $this->managerRegistry->getManager($dump->entityManager);
         if (!$manager instanceof EntityManagerInterface) {
             throw new \RuntimeException(sprintf('Manager "%s" is not a Doctrine ORM entity manager.', $dump->entityManager));
@@ -149,7 +159,22 @@ class SubsetDumper
             ? $this->globalAnonymization->merge($dump->anonymization)
             : new AnonymizationConfig();
 
-        return $this->graphCollector->collect($manager, $dump, $progress, $anonymization);
+        return $this->graphCollector->collect($manager, $dump, $progress, $anonymization, $countCutOffs);
+    }
+
+    private function profiled(string $phase, callable $operation): mixed
+    {
+        return $this->profiler === null ? $operation() : $this->profiler->measure($phase, $operation);
+    }
+
+    public function summarize(DumpConfig $dump, ?DumpProgressListenerInterface $progress = null): DiscoveryReport
+    {
+        $report = $this->collect($dump, $progress, false, true)->discoveryReport();
+        if ($report === null) {
+            throw new \LogicException('The collected graph does not contain a discovery report.');
+        }
+
+        return $report;
     }
 
     /**

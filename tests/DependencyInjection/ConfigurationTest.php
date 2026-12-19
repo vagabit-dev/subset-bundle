@@ -32,6 +32,9 @@ final class ConfigurationTest extends TestCase
         self::assertTrue($config['options']['reset_sequences']);
         self::assertTrue($config['options']['dump_unmapped_columns']);
         self::assertSame(1, $config['options']['insert_batch_size']);
+        self::assertFalse($config['options']['autodiscovery']);
+        self::assertSame(1, $config['options']['autodiscovery_depth']);
+        self::assertSame([], $config['options']['autodiscovery_exclude']);
     }
 
     public function testSupportsManyToManyModesAndGlobalOrPerDumpRecordLimits(): void
@@ -74,6 +77,55 @@ final class ConfigurationTest extends TestCase
         (new Processor())->processConfiguration(new Configuration(), [[
             'options' => ['follow_many_to_many' => 'sometimes'],
         ]]);
+    }
+
+    public function testSupportsGlobalAndPerDumpAutodiscoveryOptions(): void
+    {
+        $input = [[
+            'options' => [
+                'autodiscovery' => true,
+                'autodiscovery_depth' => null,
+                'autodiscovery_exclude' => ['App\\Entity\\AuditLog'],
+            ],
+            'dumps' => [
+                'sample' => [
+                    'options' => [
+                        'autodiscovery_depth' => 3,
+                        'autodiscovery_exclude' => ['App\\Entity\\History'],
+                    ],
+                    'entities' => ['App\\Entity\\Order'],
+                ],
+            ],
+        ]];
+
+        $config = (new Processor())->processConfiguration(new Configuration(), $input);
+        self::assertTrue($config['options']['autodiscovery']);
+        self::assertNull($config['options']['autodiscovery_depth']);
+        self::assertSame(['App\\Entity\\AuditLog'], $config['options']['autodiscovery_exclude']);
+
+        $container = new ContainerBuilder();
+        (new VagabitSubsetExtension())->load($input, $container);
+        self::assertSame($config['options'], $container->getParameter('vagabit_subset.options'));
+        $dumpOptions = $container->getParameter('vagabit_subset.dumps')['sample']['options'];
+        self::assertTrue($dumpOptions['autodiscovery']);
+        self::assertSame(3, $dumpOptions['autodiscovery_depth']);
+        self::assertSame(['App\\Entity\\History'], $dumpOptions['autodiscovery_exclude']);
+    }
+
+    public function testRejectsInvalidAutodiscoveryOptions(): void
+    {
+        foreach ([
+            ['autodiscovery_depth' => 0],
+            ['autodiscovery_exclude' => ['']],
+            ['autodiscovery_exclude' => [1]],
+        ] as $options) {
+            try {
+                (new Processor())->processConfiguration(new Configuration(), [['options' => $options]]);
+                self::fail('Expected invalid autodiscovery options to be rejected.');
+            } catch (InvalidConfigurationException) {
+                self::assertTrue(true);
+            }
+        }
     }
 
     public function testNormalizesReferencingEntriesAndReferencedPaths(): void
