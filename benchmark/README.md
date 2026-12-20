@@ -1,6 +1,6 @@
 # Benchmarks
 
-A standalone suite that measures the bundle on real PostgreSQL, MySQL, MariaDB and SQLite databases filled with generated data (about 100k, 1M and 10M rows). It is run by hand from time to time, for example before a release, and the results are published in [`docs/benchmarks.md`](../docs/benchmarks.md).
+A standalone suite that measures the bundle on real PostgreSQL, MySQL, MariaDB and SQLite databases filled with generated data (about 100k, 300k, 1M, 3M and 10M rows). It is run by hand from time to time, for example before a release, and the results are published in [`docs/benchmarks.md`](../docs/benchmarks.md).
 
 It is not part of the test suite: PHPUnit only discovers `tests/`, CI never runs it, and `/benchmark` is excluded from the Composer archive (`.gitattributes`). For a quick SQLite-only profile of the test fixtures, use `php tests/Benchmark/profile_dump.php` instead.
 
@@ -19,7 +19,7 @@ Refresh the published numbers with `make bench-all ITERATIONS=3`, which seeds an
 
 ## Targets
 
-Engines are `pgsql`, `mysql`, `mariadb` and `sqlite`; scales are `100k`, `1m` and `10m`. Every combination has its own targets, generated from `BENCH_ENGINES` and `BENCH_SCALES` in the `Makefile` (`make help` lists them):
+Engines are `pgsql`, `mysql`, `mariadb` and `sqlite`; scales are `100k`, `300k`, `1m`, `3m` and `10m`. Every combination has its own targets, generated from `BENCH_ENGINES` and `BENCH_SCALES` in the `Makefile` (`make help` lists them):
 
 | Target | What it does | Example |
 |---|---|---|
@@ -56,21 +56,25 @@ The scripts can also be run directly inside the PHP container (`make shell`): `p
 
 ## Time and disk expectations
 
-Rough figures: 100k and 1M were measured on an Apple M2 Max running Docker (OrbStack), 10M is extrapolated. A Linux host is usually faster and less noisy.
+Rough figures: 100k and 1M were measured on an Apple M2 Max running Docker (OrbStack); 300k, 3M and 10M are estimates. A Linux host is usually faster and less noisy.
 
 | Scale | Seeding per engine | Full scenario run per engine (1 iteration) | Data volume per engine |
 |---|---|---|---|
 | 100k | 1–3 s | under 10 s | tens of MB |
+| 300k (estimated) | 3–6 s | under 20 s | 30–100 MB |
 | 1M | 8–15 s | about 30 s | 100–300 MB (plus engine logs) |
+| 3M (estimated) | 30–45 s | a few minutes; `subset_10pct` may need 1–2 GB of PHP memory | 300 MB–1 GB |
 | 10M (estimated) | 2–3 min | tens of minutes; `subset_10pct` (about 1M records) needs several GB of PHP memory | 1–3 GB |
 
-The MySQL and MariaDB volumes also hold about 1 GB of redo log, and PostgreSQL may keep up to 4 GB of WAL during seeding, so plan for **2–5 GB per engine** with all three scales seeded. Each scale is seeded once and stays on the named volumes (`vagabit-subset-bench-*`) until `make bench-down WIPE=1`.
+The MySQL and MariaDB volumes also hold about 1 GB of redo log, and PostgreSQL may keep up to 4 GB of WAL during seeding, so plan for **3–8 GB per engine** with all five scales seeded. These are rough estimates; each scale is seeded once and stays on the named volumes (`vagabit-subset-bench-*`) until `make bench-down WIPE=1`.
 
 ## Publishing results
 
 1. Use a quiet Linux host (not Docker on macOS, which has slow file I/O and noisy timings) with a clean working tree, and note anything unusual about the machine.
-2. Run `make bench-all ITERATIONS=3` (or more iterations).
+2. Run `make bench-all ITERATIONS=3` (or more iterations). This now seeds and measures all five scales on all four engines, then automatically renders `docs/benchmarks.md` from the generated results.
 3. Commit the new `benchmark/results/<run>/` directory together with the regenerated `docs/benchmarks.md`. Older run directories can stay for comparisons between versions.
+
+For a partial run, first run the desired `make bench-<engine>-<scale>` targets. Then render the report from that run directory with `make bench-report RESULTS=benchmark/results/<run>`; the report includes scales and scenarios present in those JSON files. To add another scale or scenario to a future `bench-all`, update `Scale::TARGET_ROWS`/`Scale::PRODUCTS` or `ScenarioCatalog`, respectively; the report's detailed tables follow the result files automatically, while scaling scenarios must also be listed in `MarkdownReport::SCALING_SCENARIOS`.
 
 The database containers share the same limits, `BENCH_DB_CPUS` (default 4) and `BENCH_DB_MEMORY` (default `4g`), set as environment variables for `docker compose`. Server DSNs can be overridden with `BENCH_PGSQL_DSN`, `BENCH_MYSQL_DSN` and `BENCH_MARIADB_DSN` (for example `pdo-pgsql://user:secret@db.example:5432`) to benchmark an external server; the account must be allowed to create and drop the `bench_*` databases and, for the delete and import scenarios, to disable foreign-key checks.
 

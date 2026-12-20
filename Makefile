@@ -9,7 +9,7 @@ RUN = docker compose run --rm php
 
 # Benchmarks (see benchmark/README.md). Never run by `make test` or CI.
 BENCH_ENGINES := pgsql mysql mariadb sqlite
-BENCH_SCALES := 100k 1m 10m
+BENCH_SCALES := 100k 300k 1m 3m 10m
 ENGINE ?= pgsql
 SCALE ?= 100k
 ITERATIONS ?= 3

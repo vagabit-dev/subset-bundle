@@ -53,6 +53,13 @@ final class Dumps
         return self::customers($context, $name, new EntitySelection(Customer::class, limit: $limit), $anonymization);
     }
 
+    public static function customerCount(BenchmarkContext $context, string $name, int $count, array $anonymization = []): DumpConfig
+    {
+        $limit = min($count, $context->customers());
+
+        return self::customers($context, $name, new EntitySelection(Customer::class, limit: $limit), $anonymization);
+    }
+
     /** @param list<int> $ids */
     public static function autodiscovery(BenchmarkContext $context, string $name, string $class, array $ids, int $depth): DumpConfig
     {

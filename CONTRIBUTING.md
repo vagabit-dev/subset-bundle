@@ -70,7 +70,7 @@ The published [benchmark results](docs/benchmarks.md) come from a separate suite
 A run uses three ideas:
 
 - **Engine**: the database being measured: `pgsql` (PostgreSQL), `mysql`, `mariadb`, or `sqlite`.
-- **Scale**: the size of the generated test database: `100k`, `1m`, or `10m` rows (approximately). The data is generated from a fixed starting value, so the same scale always contains the same rows on every engine.
+- **Scale**: the size of the generated test database: `100k`, `300k`, `1m`, `3m`, or `10m` rows (approximately). The data is generated from a fixed starting value, so the same scale always contains the same rows on every engine.
 - **Scenario**: one measured task with fixed settings, such as "dump 1% of the customers with their orders as SQL". Each scenario runs once as a warm-up and then several more times; the report shows the middle (median) time. Each scenario runs in its own PHP process, so its memory use is measured on its own and a failure stops only that scenario.
 
 The current scenarios are:
@@ -79,6 +79,7 @@ The current scenarios are:
 |---|---|
 | `single_root` | One customer with its orders, order lines, and products, as SQL. |
 | `subset_1pct`, `subset_10pct` | 1% or 10% of customers with their orders, order lines, and linked unmapped rows, as SQL. |
+| `subset_fixed` | The first 200 customers with their orders, order lines, and linked unmapped rows, as SQL; the selected customer count stays fixed across scales. |
 | `autodiscovery_d1`, `autodiscovery_d2`, `autodiscovery_d3` | Finding records that point to the selected records, searching 1, 2, or 3 levels deep. |
 | `anonymized` | `subset_1pct` with several anonymization rules. |
 | `csv`, `sql+csv` | `subset_1pct` written as CSV, or as SQL and CSV from one collection. |
@@ -106,7 +107,7 @@ Other `make` targets cover other combinations:
 
 Useful variables are `SCENARIO` (one or more comma-separated scenario names), `ITERATIONS` (measured runs per scenario, default 3), `MEMORY_LIMIT` (for example `512M`), and `FORCE=1` (create the data again). Run `make help` to list every target.
 
-Results are saved in `benchmark/results/<date>-<commit>/`. Compare results only with runs from the same machine. Before a release, refresh the published numbers on a quiet Linux host with `make bench-all ITERATIONS=3`, then commit the new results directory and `docs/benchmarks.md`.
+Results are saved in `benchmark/results/<date>-<commit>/`. Compare results only with runs from the same machine. Before a release, refresh the published numbers on a quiet Linux host with `make bench-all ITERATIONS=3`; this includes all five scales and automatically regenerates `docs/benchmarks.md`. For a partial run, use `make bench-report RESULTS=benchmark/results/<run>` to render from its JSON results, then commit the selected results directory and report.
 
 See [`benchmark/README.md`](benchmark/README.md) for every option, expected run time and disk space, how the data is generated, and how to add a scenario.
 
