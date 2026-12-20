@@ -24,7 +24,7 @@ use Vagabit\SubsetBundle\Benchmark\Connection\EngineFactory;
 final class DataGenerator
 {
     public const SEED = 20261220;
-    public const SCHEMA_VERSION = 1;
+    public const SCHEMA_VERSION = 2;
     public const META_TABLE = 'bench_meta';
 
     /** Data tables in dependency order, with their primary-key columns. */
@@ -38,6 +38,8 @@ final class DataGenerator
         'purchase_order' => ['id'],
         'order_line' => ['id'],
         'audit_log' => ['id'],
+        'shipment' => ['purchase_order_id', 'seq'],
+        'shipment_event' => ['id'],
     ];
 
     private const COLUMNS = [
@@ -50,6 +52,8 @@ final class DataGenerator
         'purchase_order' => ['id', 'number', 'status', 'placed_at', 'total', 'customer_id'],
         'order_line' => ['id', 'quantity', 'unit_price', 'purchase_order_id', 'product_id'],
         'audit_log' => ['id', 'customer_id', 'action', 'created_at', 'payload'],
+        'shipment' => ['purchase_order_id', 'order_id', 'seq', 'carrier', 'shipped_at'],
+        'shipment_event' => ['id', 'shipment_purchase_order_id', 'shipment_seq', 'status', 'occurred_at'],
     ];
 
     private const ROWS_PER_STATEMENT = 1_000;
@@ -238,6 +242,7 @@ final class DataGenerator
         $orderId = 0;
         $lineId = 0;
         $auditId = 0;
+        $regularOrderCount = 0;
         for ($id = 1; $id <= $customers; ++$id) {
             $this->add('address', [$id, mt_rand(1, 9_999).' Main Street', 'City '.mt_rand(1, 5_000), sprintf('%05d', mt_rand(0, 99_999)), mt_rand(1, Scale::COUNTRIES)]);
             $firstName = self::FIRST_NAMES[mt_rand(0, count(self::FIRST_NAMES) - 1)];
@@ -259,6 +264,7 @@ final class DataGenerator
             $this->add('customer_tag', [$id, $secondTag >= $firstTag ? $secondTag + 1 : $secondTag]);
 
             $orders = mt_rand(1, 9);
+            $regularOrderCount += $orders;
             for ($order = 0; $order < $orders; ++$order) {
                 ++$orderId;
                 $status = self::STATUSES[mt_rand(0, count(self::STATUSES) - 1)];
@@ -291,6 +297,102 @@ final class DataGenerator
             if ($this->rowsWritten >= $nextReport) {
                 ($this->log)(sprintf('  %s rows written (%d%%)', number_format($this->rowsWritten), min(99, intdiv($this->rowsWritten * 100, $expected))));
                 $nextReport += $expected / 10;
+            }
+        }
+
+        $this->generateExtendedModel($scale, $products, $customers, $prices, $orderId, $lineId, $auditId, $regularOrderCount);
+    }
+
+    /** @param array<int, int> $prices */
+    private function generateExtendedModel(
+        string $scale,
+        int $products,
+        int $customers,
+        array $prices,
+        int $orderId,
+        int $lineId,
+        int $auditId,
+        int $regularOrderCount,
+    ): void {
+        mt_srand(self::SEED + 1, MT_RAND_MT19937);
+
+        $bestseller = Scale::bestsellerProductId($scale);
+        $prices[$bestseller] = mt_rand(100, 99_999);
+        $this->add('product', [$bestseller, sprintf('SKU-%08d', $bestseller), 'Bestseller', $this->sentence(mt_rand(20, 80)), self::money($prices[$bestseller]), $this->bytes(mt_rand(64, 256))]);
+
+        foreach (Scale::hubCustomerIds($scale) as $index => $id) {
+            $this->add('address', [$id, mt_rand(1, 9_999).' Main Street', 'Hub City '.($index + 1), sprintf('%05d', mt_rand(0, 99_999)), Scale::COUNTRIES]);
+            $firstName = self::FIRST_NAMES[mt_rand(0, count(self::FIRST_NAMES) - 1)];
+            $lastName = self::LAST_NAMES[mt_rand(0, count(self::LAST_NAMES) - 1)];
+            $this->add('customer', [
+                $id,
+                sprintf('hub-customer%d@example.test', $id),
+                $firstName,
+                $lastName,
+                sprintf('+1-555-%07d', mt_rand(0, 9_999_999)),
+                $this->timestamp(),
+                $id,
+                null,
+            ]);
+
+            $firstTag = mt_rand(1, Scale::TAGS);
+            $secondTag = mt_rand(1, Scale::TAGS - 1);
+            $this->add('customer_tag', [$id, $firstTag]);
+            $this->add('customer_tag', [$id, $secondTag >= $firstTag ? $secondTag + 1 : $secondTag]);
+
+            for ($entry = 0; $entry < 3; ++$entry) {
+                $this->add('audit_log', [
+                    ++$auditId,
+                    $id,
+                    self::ACTIONS[mt_rand(0, count(self::ACTIONS) - 1)],
+                    $this->timestamp(),
+                    sprintf('{"ip":"10.%d.%d.%d","agent":"bench/%d"}', mt_rand(0, 255), mt_rand(0, 255), mt_rand(0, 255), mt_rand(1, 9)),
+                ]);
+            }
+
+            $orders = max(1, (int) round($regularOrderCount * Scale::HUB_ORDER_SHARES[$index]));
+            for ($order = 0; $order < $orders; ++$order) {
+                ++$orderId;
+                $status = self::STATUSES[mt_rand(0, count(self::STATUSES) - 1)];
+                $placedAt = $this->timestamp();
+                $total = 0;
+                $lines = [];
+                $lineCount = mt_rand(1, 7);
+                for ($line = 0; $line < $lineCount; ++$line) {
+                    $product = $line === 0 ? $bestseller : mt_rand(1, $products);
+                    $quantity = mt_rand(1, 5);
+                    $total += $prices[$product] * $quantity;
+                    $lines[] = [++$lineId, $quantity, self::money($prices[$product]), $orderId, $product];
+                }
+                $this->add('purchase_order', [$orderId, sprintf('PO-%09d', $orderId), $status, $placedAt, self::money($total), $id]);
+                foreach ($lines as $line) {
+                    $this->add('order_line', $line);
+                }
+            }
+        }
+
+        $this->flush('purchase_order');
+        $this->generateShipments();
+    }
+
+    private function generateShipments(): void
+    {
+        $eventId = 0;
+        foreach ($this->connection->iterateAssociative('SELECT id FROM purchase_order WHERE MOD(id, 10) = 0 ORDER BY id') as $order) {
+            $orderId = (int) $order['id'];
+            $shipmentCount = mt_rand(1, 2);
+            for ($seq = 1; $seq <= $shipmentCount; ++$seq) {
+                $this->add('shipment', [$orderId, $orderId, $seq, ['DHL', 'UPS', 'FedEx'][mt_rand(0, 2)], $this->timestamp()]);
+                $eventCount = mt_rand(1, 3);
+                for ($event = 0; $event < $eventCount; ++$event) {
+                    $this->add('shipment_event', [
+                        ++$eventId,
+                        $orderId,
+                        $seq,
+                        self::STATUSES[mt_rand(0, count(self::STATUSES) - 1)],
+                        $this->timestamp(),
+                    ]);
+                }
             }
         }
     }

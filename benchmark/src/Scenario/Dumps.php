@@ -6,6 +6,8 @@ namespace Vagabit\SubsetBundle\Benchmark\Scenario;
 
 use Vagabit\SubsetBundle\Benchmark\Entity\Address;
 use Vagabit\SubsetBundle\Benchmark\Entity\Customer;
+use Vagabit\SubsetBundle\Benchmark\Entity\Shipment;
+use Vagabit\SubsetBundle\Benchmark\Entity\ShipmentEvent;
 use Vagabit\SubsetBundle\Benchmark\Runner\BenchmarkContext;
 use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Config\DumpOptions;
@@ -39,7 +41,7 @@ final class Dumps
                 insertBatchSize: self::INSERT_BATCH_SIZE,
                 autodiscovery: true,
                 autodiscoveryDepth: 2,
-                autodiscoveryExclude: [Customer::class],
+                autodiscoveryExclude: [Customer::class, Shipment::class, ShipmentEvent::class],
             ),
             anonymization: $anonymization,
             tables: [new TableSelection('audit_log', linked: ['customer'])],
@@ -58,6 +60,41 @@ final class Dumps
         $limit = min($count, $context->customers());
 
         return self::customers($context, $name, new EntitySelection(Customer::class, limit: $limit), $anonymization);
+    }
+
+    public static function shipments(BenchmarkContext $context, string $name, int $percent): DumpConfig
+    {
+        $limit = max(1, intdiv($context->customers() * $percent, 100));
+
+        return new DumpConfig(
+            $name,
+            entities: [new EntitySelection(Customer::class, limit: $limit)],
+            outputDirectory: $context->outputDirectory,
+            options: new DumpOptions(
+                followManyToManyMode: DumpOptions::FOLLOW_MANY_TO_MANY_OWNING,
+                insertBatchSize: self::INSERT_BATCH_SIZE,
+                autodiscovery: true,
+                autodiscoveryDepth: 3,
+                autodiscoveryExclude: [Customer::class],
+            ),
+            tables: [new TableSelection('audit_log', linked: ['customer'])],
+        );
+    }
+
+    /** @param list<array{purchaseOrderId: int, seq: int}> $ids */
+    public static function shipmentIds(BenchmarkContext $context, string $name, array $ids): DumpConfig
+    {
+        return new DumpConfig(
+            $name,
+            entities: [new EntitySelection(Shipment::class, ids: $ids)],
+            outputDirectory: $context->outputDirectory,
+            options: new DumpOptions(
+                followManyToManyMode: DumpOptions::FOLLOW_MANY_TO_MANY_OWNING,
+                insertBatchSize: self::INSERT_BATCH_SIZE,
+                autodiscovery: true,
+                autodiscoveryDepth: 1,
+            ),
+        );
     }
 
     /** @param list<int> $ids */

@@ -8,6 +8,7 @@ use Vagabit\SubsetBundle\Benchmark\Entity\Country;
 use Vagabit\SubsetBundle\Benchmark\Entity\Customer;
 use Vagabit\SubsetBundle\Benchmark\Entity\Product;
 use Vagabit\SubsetBundle\Benchmark\Runner\BenchmarkContext;
+use Vagabit\SubsetBundle\Benchmark\Seed\Scale;
 use Vagabit\SubsetBundle\Config\EntitySelection;
 
 /**
@@ -40,6 +41,30 @@ final class ScenarioCatalog
                 'subset_fixed',
                 'First 200 customers with their orders and lines (discovered backwards) and linked audit_log rows, as SQL.',
                 static fn (BenchmarkContext $context) => Dumps::customerCount($context, 'subset_fixed', 200),
+            ),
+            new DumpScenario(
+                'hub_customer',
+                'The largest hub customer with its orders and lines, as SQL.',
+                static fn (BenchmarkContext $context) => Dumps::customers($context, 'hub_customer', new EntitySelection(Customer::class, ids: [Scale::hubCustomerIds($context->scale)[0]])),
+            ),
+            new DumpScenario(
+                'hub_product',
+                'The bestseller product with every referencing order line (autodiscovery depth 1), as SQL.',
+                static fn (BenchmarkContext $context) => Dumps::autodiscovery($context, 'hub_product', Product::class, [Scale::bestsellerProductId($context->scale)], 1),
+            ),
+            new DumpScenario(
+                'composite_1pct',
+                'First 1% of customers with their orders, composite-key shipments and shipment events, as SQL.',
+                static fn (BenchmarkContext $context) => Dumps::shipments($context, 'composite_1pct', 1),
+            ),
+            new DumpScenario(
+                'composite_ids',
+                '1,000 shipments selected by their composite IDs, with shipment events, as SQL.',
+                static fn (BenchmarkContext $context) => Dumps::shipmentIds(
+                    $context,
+                    'composite_ids',
+                    array_map(static fn (int $orderId): array => ['purchaseOrderId' => $orderId, 'seq' => 1], range(10, 10_000, 10)),
+                ),
             ),
             new DumpScenario(
                 'autodiscovery_d1',

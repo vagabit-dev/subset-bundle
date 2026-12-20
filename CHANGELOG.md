@@ -93,7 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The full documentation was moved from `README.md` to `docs/documentation.md`, and the README was shortened.
+- The full documentation was moved from `README.md` to `docs/README.md`, and the README was shortened.
 - The dump command output lists each format and its output path.
 - The CI test matrix now covers PHP 8.1–8.5 with Symfony 6.4, 7.4 and 8.1, skipping combinations that are not compatible.
 - Symfony Flex was added (with `auto-scripts`), and the Docker/Makefile setup was updated for Symfony 8.1.

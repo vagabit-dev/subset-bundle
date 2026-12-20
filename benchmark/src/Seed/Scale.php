@@ -6,7 +6,8 @@ namespace Vagabit\SubsetBundle\Benchmark\Seed;
 
 /**
  * Dataset sizes. A scale is the approximate total number of source rows; the customer count is derived from it so
- * that every customer brings about {@see self::ROWS_PER_CUSTOMER} rows (address, tags, orders, lines, audit log).
+ * that every customer brings about {@see self::ROWS_PER_CUSTOMER} rows (address, tags, orders, lines, audit log,
+ * shipments and shipment events).
  *
  * @internal
  */
@@ -16,8 +17,10 @@ final class Scale
     public const PRODUCTS = ['100k' => 1_000, '300k' => 3_000, '1m' => 10_000, '3m' => 25_000, '10m' => 50_000];
     public const COUNTRIES = 250;
     public const TAGS = 500;
-    /** 1 customer + 1 address + 2 tags + ~5 orders + ~20 order lines + 3 audit log rows. */
-    public const ROWS_PER_CUSTOMER = 32;
+    public const HUB_CUSTOMERS = 3;
+    public const HUB_ORDER_SHARES = [0.02, 0.01, 0.005];
+    /** 1 customer + 1 address + 2 tags + ~5 orders + ~20 lines + 3 audit rows + ~2 shipment rows. */
+    public const ROWS_PER_CUSTOMER = 35;
 
     /** @return list<string> */
     public static function names(): array
@@ -44,5 +47,18 @@ final class Scale
         self::assertValid($scale);
 
         return self::PRODUCTS[$scale];
+    }
+
+    /** @return list<int> */
+    public static function hubCustomerIds(string $scale): array
+    {
+        $firstId = self::customers($scale) + 1;
+
+        return range($firstId, $firstId + self::HUB_CUSTOMERS - 1);
+    }
+
+    public static function bestsellerProductId(string $scale): int
+    {
+        return self::products($scale) + 1;
     }
 }

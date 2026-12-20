@@ -48,6 +48,8 @@ The scripts can also be run directly inside the PHP container (`make shell`): `p
 
 ## How it works
 
+See [Model and scenario strategy](MODEL.md) for what the generated schema exercises, why it includes skew and composite keys, and how the focused scenarios isolate those costs.
+
 1. **Seeding** (`src/Seed/DataGenerator.php`) creates `bench_<scale>` with the ORM mapping in `src/Entity` (via `SchemaTool`) plus the unmapped `audit_log` table, and fills it from a fixed seed with explicit IDs: multi-row `INSERT`s of 1,000 rows, one commit per 50,000 rows, foreign-key checks disabled. The same scale yields identical data on every run and every engine (`seed.php --checksum` prints per-table checksums to verify this). A `bench_meta` row marks a completed seed, so seeding again is a no-op unless `FORCE=1` is set.
 2. **Running** (`bin/run.php`) starts one PHP process per scenario (`bin/run-scenario.php`), so peak memory is measured per scenario and a crash or out-of-memory error only fails that scenario. Each scenario builds a `DumpConfig` (`src/Scenario`) and calls `SubsetDumper`, `SubsetDeleter`, `SubsetImporter` or `GraphCollector` directly, without a Symfony kernel, with `SubsetProfiler` and `QueryCountingMiddleware` enabled.
 3. **Data-changing scenarios** (`delete_1pct`, `import_1pct`) make an unmeasured SQL dump of their subset first, run with foreign-key checks disabled, and restore the rows from that dump after every iteration. Row counts are verified; if they differ, the database is marked for reseeding and the remaining scenarios are skipped.
