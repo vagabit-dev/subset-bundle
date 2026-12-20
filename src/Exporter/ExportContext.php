@@ -22,6 +22,7 @@ final class ExportContext
      * @param string                    $schemaMode   Schema mode: `none`, `full`, or `involved`.
      * @param array<string, scalar|null> $metadata    Available dump and database metadata.
      * @param array<string, true>        $updateKeys   Modified records to emit as UPDATE statements or CSV update rows.
+     * @param list<TableInfo>            $streamTables Physical table information for streaming full-database exports.
      */
     public function __construct(
         public readonly DumpConfig $dump,
@@ -30,6 +31,7 @@ final class ExportContext
         public readonly string $schemaMode,
         public readonly array $metadata = [],
         public readonly array $updateKeys = [],
+        public readonly array $streamTables = [],
     ) {
     }
 }

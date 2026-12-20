@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vagabit\SubsetBundle\Anonymization\Scope;
 
+use Doctrine\DBAL\Types\Type;
 use Doctrine\ORM\EntityManagerInterface;
 use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Dumper\AssociationPolicy;
@@ -285,9 +286,7 @@ final class ScopeResolver
                     continue;
                 }
                 $unmapped[$table][$name] = [
-                    'type' => method_exists($column, 'getTypeName')
-                        ? $column->getTypeName()
-                        : $column->getType()->getName(),
+                    'type' => Type::getTypeRegistry()->lookupName($column->getType()),
                     'notnull' => $column->getNotnull(),
                     'default' => $column->getDefault(),
                 ];

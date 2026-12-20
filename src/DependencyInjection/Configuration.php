@@ -41,6 +41,7 @@ final class Configuration implements ConfigurationInterface
                         ->enumNode('header')->values(['none', 'simple', 'rich'])->defaultValue('simple')->end()
                         ->booleanNode('deterministic_order')->defaultTrue()->end()
                         ->booleanNode('strict')->defaultFalse()->end()
+                        ->booleanNode('full')->defaultFalse()->end()
                         ->booleanNode('disable_foreign_keys')->defaultTrue()->end()
                         ->scalarNode('follow_many_to_many')
                             ->defaultTrue()
@@ -149,6 +150,7 @@ final class Configuration implements ConfigurationInterface
                                     ->enumNode('header')->values(['none', 'simple', 'rich'])->end()
                                     ->booleanNode('deterministic_order')->end()
                                     ->booleanNode('strict')->end()
+                                    ->booleanNode('full')->end()
                                     ->booleanNode('disable_foreign_keys')->end()
                                     ->scalarNode('follow_many_to_many')
                                         ->validate()
@@ -472,11 +474,13 @@ final class Configuration implements ConfigurationInterface
     private static function hasValidDumpSelections(array $config): bool
     {
         $globalInclude = ($config['options']['include_unmapped_tables'] ?? false) === true;
+        $globalFull = ($config['options']['full'] ?? false) === true;
         foreach ($config['dumps'] ?? [] as $dump) {
             $entities = $dump['entities'] ?? [];
             $tables = $dump['tables'] ?? [];
             $include = $dump['options']['include_unmapped_tables'] ?? $globalInclude;
-            if ($entities === [] && $tables === [] && $include !== true) {
+            $full = $dump['options']['full'] ?? $globalFull;
+            if ($entities === [] && $tables === [] && $include !== true && $full !== true) {
                 return false;
             }
         }

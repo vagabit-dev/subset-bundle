@@ -22,6 +22,10 @@ use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
 use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
 use Vagabit\SubsetBundle\Exporter\ExportContext;
 use Vagabit\SubsetBundle\Exporter\SqlDumpExporter;
+use Vagabit\SubsetBundle\Exporter\StreamingDumpExporterInterface;
+use Vagabit\SubsetBundle\Exporter\TableInfo;
+use Vagabit\SubsetBundle\FullDump\DatabaseAnonymizer;
+use Vagabit\SubsetBundle\FullDump\FullTableStreamer;
 use Vagabit\SubsetBundle\Incremental\ChangeSet;
 use Vagabit\SubsetBundle\Incremental\DumpConfigHasher;
 use Vagabit\SubsetBundle\Incremental\IncrementalMode;
@@ -68,6 +72,8 @@ class SubsetDumper
         ?ProfileValidator $profileValidator = null,
         ?TextReportRenderer $reportRenderer = null,
         string $configDirectory = 'config/subset',
+        private readonly ?DatabaseAnonymizer $databaseAnonymizer = null,
+        private readonly ?FullTableStreamer $fullTableStreamer = null,
     ) {
         $this->globalAnonymization = $globalAnonymization instanceof AnonymizationConfig
             ? $globalAnonymization
@@ -107,18 +113,23 @@ class SubsetDumper
         bool $updateManifest = true,
         bool $resetManifest = false,
         bool $allowPlain = false,
+        bool $full = false,
     ): DumpResult
     {
+        $full = $full || $dump->options->full;
         if ($schema !== null && !in_array($schema, [self::SCHEMA_NONE, self::SCHEMA_FULL, self::SCHEMA_INVOLVED], true)) {
             throw new \InvalidArgumentException(sprintf('Unsupported schema mode "%s".', $schema));
         }
-        if ($incremental !== null && !$this->incrementalEnabled) {
+        if ($full && $incremental !== null) {
+            throw new \InvalidArgumentException('Full database exports cannot be incremental.');
+        }
+        if (!$full && $incremental !== null && !$this->incrementalEnabled) {
             throw new \LogicException('Incremental dumping is disabled by bundle configuration.');
         }
-        if ($incremental !== null && $this->manifestStore === null) {
+        if (!$full && $incremental !== null && $this->manifestStore === null) {
             throw new \LogicException('Incremental dumping requires a ManifestStoreInterface service.');
         }
-        if ($incremental === null && $this->incrementalEnabled && $updateManifest && !$dryRun && $this->manifestStore === null) {
+        if (!$full && $incremental === null && $this->incrementalEnabled && $updateManifest && !$dryRun && $this->manifestStore === null) {
             throw new \LogicException('Manifest updates require a ManifestStoreInterface service.');
         }
         if (!$dryRun && $incremental !== IncrementalMode::Report && $dump->plain && !$dump->allowPlain && !$allowPlain) {
@@ -135,6 +146,10 @@ class SubsetDumper
         $manager = $this->managerRegistry->getManager($dump->entityManager);
         if (!$manager instanceof EntityManagerInterface) {
             throw new \RuntimeException(sprintf('Manager "%s" is not a Doctrine ORM entity manager.', $dump->entityManager));
+        }
+
+        if ($full) {
+            return $this->dumpFull($dump, $manager, $outputDirectory, $progress, $schema, $formats, $dryRun, $allowPlain);
         }
 
         $scope = null;
@@ -288,6 +303,133 @@ class SubsetDumper
         $this->logger?->debug($dryRun || $incremental === IncrementalMode::Report ? 'Subset dump analysis completed.' : 'Subset dump written.', ['dump' => $dump->name, 'outputs' => $outputPaths, 'record_count' => $result->recordCount]);
 
         return $result;
+    }
+
+    private function dumpFull(
+        DumpConfig $dump,
+        EntityManagerInterface $manager,
+        ?string $outputDirectory,
+        ?DumpProgressListenerInterface $progress,
+        ?string $schema,
+        array $formats,
+        bool $dryRun,
+        bool $allowPlain,
+    ): DumpResult {
+        if ($schema !== null && $schema !== self::SCHEMA_NONE) {
+            throw new \InvalidArgumentException('Full database export does not support schema output.');
+        }
+        if ($dump->entities !== [] || $dump->tables !== []) {
+            throw new \InvalidArgumentException('Full database export cannot be combined with entity or table roots.');
+        }
+        if ($dump->options->maxRecords !== null || $dump->options->autodiscovery) {
+            throw new \InvalidArgumentException('Full database export cannot use max_records or autodiscovery options.');
+        }
+        if ($dump->options->unmappedTablesExclude !== []) {
+            throw new \InvalidArgumentException('Full database export cannot exclude physical tables.');
+        }
+        if ($this->databaseAnonymizer === null || $this->fullTableStreamer === null) {
+            throw new \LogicException('Full database streaming services are not configured.');
+        }
+
+        $prepared = $this->profiled('full.prepare', fn () => $this->databaseAnonymizer->prepare(
+            $manager,
+            $dump,
+            $dump->entityManager,
+            allowPlain: $allowPlain,
+        ));
+        $tableInfos = $this->fullTableStreamer->describe($manager, $prepared->plan);
+        $outputPaths = [];
+        $usedPaths = [];
+        $contexts = [];
+        $streamingExporters = [];
+        $metadata = $this->fullExportMetadata($dump, $manager, $prepared->anonymization);
+        foreach ($formats as $format) {
+            $path = $this->resolveOutputFile($dump, $outputDirectory, $format);
+            if (isset($usedPaths[$path])) {
+                throw new \InvalidArgumentException(sprintf('Multiple dump formats resolve to the same output path "%s".', $path));
+            }
+            $usedPaths[$path] = true;
+            $exporter = $this->exporters[$format];
+            if (!$exporter instanceof StreamingDumpExporterInterface) {
+                throw new \InvalidArgumentException(sprintf('Dump format "%s" does not support full database streaming.', $format));
+            }
+            $context = new ExportContext($dump, $manager, $path, self::SCHEMA_NONE, $metadata, [], $tableInfos);
+            $exporter->validate($context);
+            $outputPaths[$format] = $path;
+            $contexts[$format] = $context;
+            $streamingExporters[$format] = $exporter;
+        }
+
+        $recordCount = array_sum(array_map(static fn (TableInfo $table): int => $table->recordCount, $tableInfos));
+        $entityCounts = [];
+        foreach ($tableInfos as $table) {
+            $entityCounts['table '.$table->name] = $table->recordCount;
+        }
+        $warnings = $this->databaseAnonymizer->warnings($manager, $prepared->plan);
+        $firstFormat = $formats[0];
+        $firstPath = $outputPaths[$firstFormat];
+        if (!$dryRun) {
+            $this->profiled('full.export', function () use ($manager, $prepared, $tableInfos, $streamingExporters, $contexts, $progress): void {
+                $this->fullTableStreamer?->stream(
+                    $manager,
+                    $prepared->plan,
+                    $prepared->anonymization,
+                    $tableInfos,
+                    $streamingExporters,
+                    $contexts,
+                    1000,
+                    $progress,
+                );
+            });
+            $this->profiler?->addRows('full.export', $recordCount);
+        }
+
+        return new DumpResult($dump->name, $firstPath, $recordCount, $warnings, $entityCounts, $firstFormat, $outputPaths, $dryRun);
+    }
+
+    /** @return array<string, scalar|null> */
+    private function fullExportMetadata(DumpConfig $dump, EntityManagerInterface $manager, AnonymizationConfig $anonymization): array
+    {
+        $connection = $manager->getConnection();
+        $params = $connection->getParams();
+        $params = isset($params['primary']) && is_array($params['primary']) ? $params['primary'] : $params;
+        $database = $params['dbname'] ?? $params['path'] ?? null;
+        if (($database === null || $database === '') && ($params['memory'] ?? false)) {
+            $database = ':memory:';
+        }
+        if ($database === null || $database === '') {
+            try {
+                $database = $connection->getDatabase();
+            } catch (\Throwable) {
+                $database = null;
+            }
+        }
+        $platform = $connection->getDatabasePlatform();
+        $platformName = method_exists($platform, 'getName') ? $platform->getName() : $platform::class;
+        $metadata = [
+            'Dump' => $dump->name,
+            'Entity Manager' => $dump->entityManager,
+            'Database' => is_scalar($database) ? $database : null,
+            'Host' => is_scalar($params['host'] ?? null) ? $params['host'] : null,
+            'Port' => is_scalar($params['port'] ?? null) ? $params['port'] : null,
+            'Driver' => is_scalar($params['driver'] ?? null) ? $params['driver'] : null,
+            'Platform' => $platformName,
+        ];
+        if ($dump->options->header === DumpOptions::HEADER_RICH) {
+            $version = class_exists(\Composer\InstalledVersions::class)
+                ? (\Composer\InstalledVersions::getPrettyVersion('vagabit/subset-bundle')
+                    ?? \Composer\InstalledVersions::getVersion('vagabit/subset-bundle')
+                    ?? 'unknown')
+                : 'unknown';
+            $metadata += [
+                'Generated At' => (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d\\TH:i:s\\Z'),
+                'Bundle Version' => $version,
+                'PHP Version' => PHP_VERSION,
+                'Config Hash' => (new DumpConfigHasher())->hash($dump, $anonymization),
+            ];
+        }
+
+        return $metadata;
     }
 
     public function collect(

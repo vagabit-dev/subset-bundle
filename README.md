@@ -27,6 +27,7 @@ The SQL format is intended for fixture creation, focused database analysis or cu
 - Choose a SQL header mode (`none`, `simple`, or `rich`) in configuration or with `--header`.
 - Write records in canonical table/identifier order by default, with a `deterministic_order` configuration option and `--no-deterministic` override.
 - Anonymize configured fields with fixed, field-based, templated, HMAC, null, or custom strategies without changing source data.
+- Anonymize a complete database copy in place or stream a strict-profile full SQL/CSV export without collecting a subset graph.
 - Bind dumps to reviewed anonymization profiles, validate schema changes, and generate/merge pending review files.
 - Guard explicit plain exports and require every profile field to be classified as a rule, `keep`, or `rule: ~` for review.
 - Export only new records, export new and modified records, or report changes since the previous dump using a versioned manifest.
@@ -151,7 +152,7 @@ See the [benchmarks](docs/benchmarks.md) for timings, query counts and memory us
 
 ## Documentation
 
-See the [full documentation](docs/documentation.md) for YAML configuration, unmapped-table selection, ID files and selectors, anonymization profiles and scanning, incremental dumps, code-based dumps, commands, and behavior and limitations. The [Upgrade to 1.4.0 guide](UPGRADE.md) explains the opt-in directory configuration.
+See the [full documentation](docs/documentation.md) for YAML configuration, unmapped-table selection, ID files and selectors, anonymization profiles and scanning, [full-database workflows](docs/documentation.md#full-database-anonymization), incremental dumps, code-based dumps, commands, and behavior and limitations. The [Upgrade to 1.4.0 guide](UPGRADE.md) explains the opt-in directory configuration.
 
 ## Contributing
 

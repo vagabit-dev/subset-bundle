@@ -72,7 +72,7 @@ final class DumpConfig
             $tables,
         );
         $this->options = $options instanceof DumpOptions ? $options : DumpOptions::fromArray($options ?? []);
-        if ($this->entities === [] && $this->tables === [] && !$this->options->includeUnmappedTables) {
+        if ($this->entities === [] && $this->tables === [] && !$this->options->includeUnmappedTables && !$this->options->full) {
             throw new \InvalidArgumentException(sprintf('Dump "%s" must contain at least one entity selection, table selection, or enable include_unmapped_tables.', $name));
         }
         $this->anonymization = $anonymization instanceof AnonymizationConfig

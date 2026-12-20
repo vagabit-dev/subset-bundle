@@ -49,6 +49,24 @@ final class ConfigurationTest extends TestCase
         ]]);
     }
 
+    public function testConfiguresFullDatabaseModeGloballyAndPerDump(): void
+    {
+        $input = [[
+            'options' => ['full' => true],
+            'dumps' => [
+                'full' => [
+                    'options' => ['full' => false],
+                    'entities' => ['App\\Entity\\Order'],
+                ],
+                'inherited' => [],
+            ],
+        ]];
+        $config = (new Processor())->processConfiguration(new Configuration(), $input);
+
+        self::assertTrue($config['options']['full']);
+        self::assertFalse($config['dumps']['full']['options']['full']);
+    }
+
     public function testDeterministicOrderDefaultsToTrueAndCanBeDisabled(): void
     {
         $defaults = (new Processor())->processConfiguration(new Configuration(), []);
