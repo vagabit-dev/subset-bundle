@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-20
+
+### Added
+
+- Added `vagabit:subset:anonymize-database`, which anonymizes a copied database in place using a strict, validated anonymization profile. Rules that can be written as SQL run as `UPDATE` statements; the others run in PHP batches. Options: `--connection`, `--copy-from`, `--profile`, `--sql-only` (writes a SQL-only script), `--dry-run`, `--batch-size`, `--force` and `--allow-plain`.
+- Optional database copy helpers (`--copy-from`) for SQLite, PostgreSQL and MySQL/MariaDB. PostgreSQL and MySQL/MariaDB copies use the native client tools, with credentials passed through environment variables.
+- Added full-database SQL/CSV exports through `vagabit:subset:dump --full` or `options.full: true`. They stream every table through the anonymizer in bounded batches without collecting the subset graph. A full dump needs no entity or table selections. Running `--full` without a dump name exports the default connection.
+- `StreamingDumpExporterInterface` (`begin()`, `writeRows()`, `finish()`) for full-dump exporters; it is implemented by `SqlDumpExporter` and `CsvDumpExporter`.
+- Added the `symfony/process` `^6.4` runtime dependency for database copy commands.
+- Manual benchmark suite (`benchmark/`) for PostgreSQL, MySQL, MariaDB and SQLite at 100k/1M/10M scales, with `make bench-*` targets, benchmark database services under the `bench` Docker Compose profile, and published results in `docs/benchmarks.md`.
+
+### Changed
+
+- `ProfileValidator::validate()` and `validateProfile()` accept `$requireUnmappedDefaults` (default `true`), so full-database anonymization can skip the database-default check for `NOT NULL` unmapped columns.
+- `vagabit:subset:dump --full` cannot be combined with entity/ID roots, schema output, deletion, summary, autodiscovery, or incremental options.
+- The PHP Docker image now installs the `pdo_pgsql` and `pdo_mysql` extensions.
+- The `benchmark/` directory is excluded from package archives through `.gitattributes`.
+
 ## [1.4.1] - 2026-12-20
 
 ### Added
@@ -14,9 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Table-specific anonymization rules for unmapped Doctrine columns.
 - Opt-in directory-based configuration through `config_dir` (default `null`); directory YAML definitions can be combined with simple configuration, while duplicate dump names are rejected.
 - Added the `symfony/yaml` `^6.4 || ^7.0 || ^8.0` runtime dependency for directory configuration and profile files.
-- Added `vagabit:subset:anonymize-database` with optional DBMS copy helpers, strict profile validation, SQL/PHP anonymization passes, dry-run reporting, and SQL-only script output.
-- Added streaming full-database SQL/CSV exports through `vagabit:subset:dump --full` or `options.full: true`, without collecting the subset graph.
-- Added `symfony/process` `^6.4` for safe PostgreSQL and MySQL/MariaDB copy commands; credentials are supplied through environment variables.
 
 ### Changed
 
@@ -101,6 +116,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supports PHP >= 8.1, Symfony 6.4 / 7.x / 8.x, Doctrine ORM 2.15+ / 3.x and DBAL 3.6+ / 4.x.
 - Docker Compose development environment, Makefile and GitHub Actions test workflow.
 
+[1.5.0]: https://github.com/vagabit-dev/subset-bundle/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/vagabit-dev/subset-bundle/compare/v1.3.0...v1.4.1
 [1.3.0]: https://github.com/vagabit-dev/subset-bundle/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/vagabit-dev/subset-bundle/compare/v1.2.0...v1.2.1
