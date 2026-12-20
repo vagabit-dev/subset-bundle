@@ -13,11 +13,75 @@ services:
       - .:/app
       - vendor:/app/vendor
       - composer-cache:/tmp/composer-cache
+      - bench-sqlite:/bench-data
     environment:
       COMPOSER_CACHE_DIR: /tmp/composer-cache
       SYMFONY_REQUIRE: ${SYMFONY:-}
+      BENCH_SQLITE_DIR: /bench-data
+
+  # Benchmark databases: started only with `--profile bench` (see `make bench-up`), never by `make test`.
+  # All engines get the same CPU/memory limits and comparable buffer sizes.
+  postgres:
+    image: postgres:16
+    profiles: [bench]
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    command: ['postgres', '-c', 'shared_buffers=1GB', '-c', 'work_mem=32MB', '-c', 'maintenance_work_mem=256MB', '-c', 'max_wal_size=4GB']
+    shm_size: 1g
+    cpus: ${BENCH_DB_CPUS:-4}
+    mem_limit: ${BENCH_DB_MEMORY:-4g}
+    volumes:
+      - bench-pgsql:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U bench -d bench']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  mysql:
+    image: mysql:8.4
+    profiles: [bench]
+    environment:
+      MYSQL_ROOT_PASSWORD: bench
+    command: ['--innodb-buffer-pool-size=1G', '--max-allowed-packet=256M', '--innodb-redo-log-capacity=1G']
+    cpus: ${BENCH_DB_CPUS:-4}
+    mem_limit: ${BENCH_DB_MEMORY:-4g}
+    volumes:
+      - bench-mysql:/var/lib/mysql
+    healthcheck:
+      test: ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 -uroot -pbench --silent']
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+  mariadb:
+    image: mariadb:11
+    profiles: [bench]
+    environment:
+      MARIADB_ROOT_PASSWORD: bench
+    command: ['--innodb-buffer-pool-size=1G', '--max-allowed-packet=256M', '--innodb-log-file-size=1G']
+    cpus: ${BENCH_DB_CPUS:-4}
+    mem_limit: ${BENCH_DB_MEMORY:-4g}
+    volumes:
+      - bench-mariadb:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 2s
+      timeout: 5s
+      retries: 90
 
 volumes:
   composer-cache:
   vendor:
     name: vagabit-subset-vendor-${PHP_VERSION:-8.3}
+  # Benchmark data volumes have fixed names, so seeded data is shared by every PHP version.
+  bench-sqlite:
+    name: vagabit-subset-bench-sqlite
+  bench-pgsql:
+    name: vagabit-subset-bench-pgsql
+  bench-mysql:
+    name: vagabit-subset-bench-mysql
+  bench-mariadb:
+    name: vagabit-subset-bench-mariadb

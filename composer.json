@@ -29,6 +29,7 @@
     },
     "autoload-dev": {
         "psr-4": {
+            "Vagabit\\SubsetBundle\\Benchmark\\": "benchmark/src/",
             "Vagabit\\SubsetBundle\\Tests\\": "tests/"
         }
     },

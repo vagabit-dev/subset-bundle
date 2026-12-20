@@ -1,6 +1,7 @@
 /vendor/
 /composer.lock
 /var/
+/benchmark/var/
 /phpunit.xml
 .phpunit.cache/
 .phpunit.result.

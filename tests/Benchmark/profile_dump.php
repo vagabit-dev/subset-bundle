@@ -7,7 +7,7 @@ use Doctrine\DBAL\Types\Type;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
-use Doctrine\Persistence\ManagerRegistry;
+use Vagabit\SubsetBundle\Benchmark\Connection\BenchmarkManagerRegistry;
 use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Config\DumpOptions;
 use Vagabit\SubsetBundle\Config\EntitySelection;
@@ -31,78 +31,6 @@ use Vagabit\SubsetBundle\Tests\Fixtures\Entity\UserAccount;
 use Vagabit\SubsetBundle\Tests\Fixtures\Entity\UserGroup;
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
-
-/** @internal */
-final class BenchmarkManagerRegistry implements ManagerRegistry
-{
-    public function __construct(private readonly EntityManager $entityManager)
-    {
-    }
-
-    public function getDefaultConnectionName()
-    {
-        return 'default';
-    }
-
-    public function getConnection($name = null)
-    {
-        return $this->entityManager->getConnection();
-    }
-
-    public function getConnections()
-    {
-        return ['default' => $this->entityManager->getConnection()];
-    }
-
-    public function getConnectionNames()
-    {
-        return ['default'];
-    }
-
-    public function getDefaultManagerName()
-    {
-        return 'default';
-    }
-
-    public function getManager($name = null)
-    {
-        return $this->entityManager;
-    }
-
-    public function getManagers()
-    {
-        return ['default' => $this->entityManager];
-    }
-
-    public function resetManager($name = null)
-    {
-        return $this->entityManager;
-    }
-
-    public function getAliasNamespace($alias)
-    {
-        throw new LogicException('Benchmark aliases are not configured.');
-    }
-
-    public function getManagerNames()
-    {
-        return ['default' => EntityManager::class];
-    }
-
-    public function getRepository($persistentObject, $persistentManagerName = null)
-    {
-        return $this->entityManager->getRepository($persistentObject);
-    }
-
-    public function getManagerForClass($class)
-    {
-        try {
-            return $this->entityManager->getMetadataFactory()->isTransient($class) ? null : $this->entityManager;
-        } catch (Throwable) {
-            return null;
-        }
-    }
-}
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     fwrite(STDERR, "The pdo_sqlite extension is required.\n");

@@ -147,6 +147,8 @@ Nested phase measurements are inclusive, so their times and query counts overlap
 
 To profile the bundle against its SQLite fixtures, run `php tests/Benchmark/profile_dump.php 100 1` (row count and insert batch size are configurable); add `--cycle` to include nullable cyclic references.
 
+See the [benchmarks](docs/benchmarks.md) for timings, query counts and memory use on PostgreSQL, MySQL, MariaDB and SQLite with about 100k, 1M and 10M generated rows, and for how to estimate your own case. They are produced by the suite in [`benchmark/`](benchmark/README.md), which you can run yourself with `make bench-all`.
+
 ## Documentation
 
 See the [full documentation](docs/documentation.md) for YAML configuration, unmapped-table selection, ID files and selectors, anonymization profiles and scanning, incremental dumps, code-based dumps, commands, and behavior and limitations. The [Upgrade to 1.4.0 guide](UPGRADE.md) explains the opt-in directory configuration.

@@ -52,6 +52,20 @@ make clean
 
 Use `make clean` to remove the named dependency volumes for PHP 8.1–8.5.
 
+## Benchmarks
+
+The published [benchmarks](docs/benchmarks.md) come from the standalone suite in [`benchmark/`](benchmark/README.md). It seeds PostgreSQL, MySQL, MariaDB and SQLite with about 100k, 1M or 10M generated rows and measures dumps, autodiscovery, anonymization, CSV export, delete and import. It runs only by hand: never under `composer test` or in CI, and it is not shipped in the Composer package.
+
+```bash
+make bench-up                               # start the benchmark databases
+make bench-pgsql-1m                         # seed once if needed, then run every scenario
+make bench-pgsql-1m SCENARIO=subset_10pct   # rerun one scenario, e.g. to check an optimization
+make bench-report                           # render docs/benchmarks.md
+make bench-down                             # stop the databases (WIPE=1 deletes the data)
+```
+
+Every engine and scale combination has its own target (`bench-<engine>-<scale>`, `bench-<engine>`, `bench-<scale>`, `bench-all`); see `make help`. Compare results only with runs from the same machine. Before a release, refresh the published numbers on a quiet Linux host with `make bench-all ITERATIONS=3`, then commit the new `benchmark/results/<run>/` directory and `docs/benchmarks.md`. See [`benchmark/README.md`](benchmark/README.md) for options, time and disk expectations, and how to add a scenario.
+
 ## Releases
 
 The Git tag is the package version: `composer.json` has no `version` field, and Packagist reads versions from tags. To release, add a `## [X.Y.Z] - YYYY-MM-DD` section and a `[X.Y.Z]: https://...` compare link to `CHANGELOG.md`, commit, then tag the commit as `vX.Y.Z` and push the tag.
