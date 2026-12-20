@@ -60,27 +60,116 @@ Register it as a Symfony service or use a no-argument class. Custom anonymizers 
 
 ## Review fields with an anonymization profile
 
-An anonymization profile makes field review visible and repeatable. It records how each field should be handled, including fields that are intentionally kept. This helps you spot new or changed fields before exporting data under that profile.
+### Why profiles exist
+
+The rules in [Add rules to a dump](#add-rules-to-a-dump) are a list of fields to change. Fields that are not listed are copied unchanged. This is simple, but it is risky over time: when someone adds a `birthDate` column to `Customer`, nothing tells you that the new column now leaves the database as is. Nobody decided to share it; nobody remembered to protect it.
+
+An **anonymization profile** closes this gap. It is a named list of **every** field of the entities it covers, and it records a decision for each of them, including the fields that are deliberately left unchanged. Because the profile is complete, the bundle can compare it with the current Doctrine mapping and detect any field that has no decision yet.
+
+**Reviewing a field** means that someone, a developer or the person responsible for data protection, has looked at it and decided what happens to it in the export: replace it with a strategy, or keep it unchanged. The profile stores that decision in the configuration, so it is versioned and reviewed with the code. A field is "not reviewed" when it is missing from the profile, is marked `rule: ~`, or its Doctrine type changed since the decision was made.
 
 ![Profile review identifies fields that changed and need a decision](images/profile-review.svg)
+
+In short:
+
+| | Dump rules only | Anonymization profile |
+| --- | --- | --- |
+| Fields listed | Only those to change | Every field |
+| Field without a rule | Copied unchanged, silently | Reported as "needs review" |
+| New column in an entity | Copied unchanged, silently | Reported as "needs review" |
+| Good for | Quick, local exports | Exports that are shared or repeated |
+
+### Choose how review issues are handled: `strict: false` or `strict: true`
+
+A profile can be used in two ways. The `strict` option chooses between them. It defaults to `false` and can be set for all dumps under `vagabit_subset.options` or for a single dump under `dumps.<name>.options`.
+
+- **`strict: false` (default): warn.** The dump runs even when some fields are not reviewed. Each issue is reported as a warning, and the affected values **may be exported unchanged**. Use this while you build a profile, or for exports that never leave your machine. Read the warnings before sharing the file.
+- **`strict: true`: block.** The dump refuses to start while any field is not reviewed. The error lists the fields that need a decision. Use this for every export that is shared, for example with another team, a staging environment, or a vendor.
+
+```yaml
+vagabit_subset:
+    options:
+        strict: false              # default for all dumps: warn only
+    dumps:
+        local_debug:
+            entities: [App\Entity\Customer]
+            anonymization: gdpr
+        public_customers:
+            entities: [App\Entity\Customer]
+            anonymization: gdpr
+            options:
+                strict: true       # shared export: every field must be reviewed
+```
+
+The check runs only when files are written. `--dry-run`, `--summary`, and the incremental `report` mode never fail on review issues. Anonymizing or exporting a full database always behaves as `strict: true`.
 
 ### Classify every field
 
 Each profile field must have a Doctrine type and exactly one of these classifications:
 
-- An anonymization strategy, such as `hmac` or `fixed`.
-- `keep: true` when the field is reviewed and may stay unchanged.
-- `rule: ~` when the field has not been reviewed yet.
+- An anonymization strategy, such as `hmac` or `fixed`: the field was reviewed and is replaced.
+- `keep: true`: the field was reviewed and may stay unchanged.
+- `rule: ~`: the field is not reviewed yet. This is a placeholder, usually written by the [scan command](#scan-review-and-merge-profile-changes).
 
-An identifier and an owning foreign-key field are treated as kept automatically. A field marked `rule: ~`, a field missing from the profile, or a field whose type changed is reported for review. In strict mode, any such issue prevents the dump from starting. Without strict mode, an issue is a warning; affected values may be exported unchanged. Review warnings before sharing an export.
+Identifiers and owning foreign-key fields are treated as kept automatically. A field marked `rule: ~`, a field missing from the profile, or a field whose type changed is reported for review, as a warning or as an error depending on `strict`.
 
-### Store a profile inline or in files
+### Where to write a profile: inline or in files
 
-You can define profiles inline under `anonymization_profiles`, or opt in to directory-based configuration by setting `config_dir`. Directory mode reads profiles from its `anonymization/` subdirectory and named dump files from `dumps/`. The same dump name cannot be defined in both places. Directory mode needs the `symfony/yaml` runtime dependency.
+A profile can live in one of two places. Both define the same thing; only the layout differs.
 
-Example profile file at `config/subset/anonymization/gdpr/Customer.yaml`:
+- **Inline:** inside the bundle configuration file, usually `config/packages/vagabit_subset.yaml`, under the `anonymization_profiles` key. Everything is in one file. This works well for a few small entities.
+- **In files:** one YAML file per entity, in a directory that you enable with the `config_dir` option. This works well when profiles grow large: each entity has its own short file, a schema change touches only one file, and pull requests are easier to review. This layout needs the `symfony/yaml` package.
+
+The following two examples define the same `gdpr` profile.
+
+#### Inline profile
 
 ```yaml
+# config/packages/vagabit_subset.yaml
+vagabit_subset:
+    anonymization_profiles:
+        gdpr:
+            entities:
+                App\Entity\Customer:
+                    id: { type: integer, keep: true }
+                    email: { type: string, strategy: hmac, length: 16 }
+                    status: { type: string, keep: true }
+                    phone: { type: string, rule: ~ }
+    dumps:
+        public_customers:
+            entities: [App\Entity\Customer]
+            anonymization: gdpr
+            options:
+                strict: true
+```
+
+#### Profile in files with `config_dir`
+
+First, set `config_dir` in the bundle configuration. Directory loading stays disabled until you set it:
+
+```yaml
+# config/packages/vagabit_subset.yaml
+vagabit_subset:
+    config_dir: '%kernel.project_dir%/config/subset'
+```
+
+The bundle then reads this layout:
+
+```text
+config/subset/
+├── anonymization/
+│   └── gdpr/                  # one directory per profile; the name is the profile name
+│       ├── Customer.yaml      # one file per entity
+│       ├── Order.yaml
+│       └── tables.yaml        # optional: unmapped columns of mapped tables
+└── dumps/
+    └── public_customers.yaml  # optional: one file per dump; the file name is the dump name
+```
+
+Each entity file names the entity and lists its fields:
+
+```yaml
+# config/subset/anonymization/gdpr/Customer.yaml
 entity: App\Entity\Customer
 fields:
     id: { type: integer, keep: true }
@@ -89,17 +178,17 @@ fields:
     phone: { type: string, rule: ~ }
 ```
 
-Set `vagabit_subset.config_dir` to `%kernel.project_dir%/config/subset` to load it. Bind a dump to the profile by name:
+A dump can stay in `config/packages/vagabit_subset.yaml`, or it can be moved to `dumps/`. A dump file contains the same keys as an entry under `vagabit_subset.dumps`, without the dump name:
 
 ```yaml
-vagabit_subset:
-    options:
-        strict: true
-    dumps:
-        public_customers:
-            entities: [App\Entity\Customer]
-            anonymization: gdpr
+# config/subset/dumps/public_customers.yaml
+entities: [App\Entity\Customer]
+anonymization: gdpr
+options:
+    strict: true
 ```
+
+A dump name cannot be defined both in `dumps/` and in the bundle configuration. An entity cannot appear in the same profile both inline and in a file. Files ending in `.pending.yaml` are review drafts written by the scan command and are never loaded as active rules.
 
 Unmapped columns on mapped entity tables can be listed in `anonymization/<profile>/tables.yaml`. Table rules support `fixed`, `null`, `hmac`, `keep: true`, or `rule: ~`. Profiles do not anonymize or validate rows from fully unmapped tables. Set `dump_unmapped_columns: false` if you do not want unmapped columns from mapped tables in the export.
 
@@ -107,7 +196,7 @@ Unmapped columns on mapped entity tables can be listed in `anonymization/<profil
 
 A **plain export** is an export where no value is changed. The bundle tries to make sure this only happens on purpose, never because someone forgot to write a rule. Two mechanisms work together:
 
-- **Profile review.** Profile rules take precedence over global anonymization rules. In a profile, `keep: true` means "someone looked at this field and it may stay unchanged". `rule: ~` or a missing field means the review is not finished. With `strict: true`, the dump refuses to start until every field has a decision.
+- **Profile review.** Profile rules take precedence over global anonymization rules. In a profile, `keep: true` means "someone looked at this field and it may stay unchanged". `rule: ~` or a missing field means the review is not finished. With `strict: true`, the dump refuses to start until every field has a decision; with `strict: false`, it only warns (see [above](#choose-how-review-issues-are-handled-strict-false-or-strict-true)).
 - **Plain-export guard.** A dump with `anonymization: none` asks for a completely plain export. It is refused unless the dump sets `allow_plain: true` or the command receives `--allow-plain`. The same guard applies when you anonymize or export a full database.
 
 The guard only applies when files are actually written. `--summary`, `--dry-run` and the incremental `report` mode work without the opt-in, so you can always preview what a dump would contain.

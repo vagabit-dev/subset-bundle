@@ -98,8 +98,9 @@ Start with the choices you need, then continue to advanced workflows:
 4. [Choose and configure output](output.md): SQL, CSV, headers, schema, and file destinations.
 5. [Import or delete records](import-and-delete.md): load an export or remove a selected group.
 6. [Anonymize fields and review anonymization profiles](anonymization.md).
-7. [Export only changes](incremental-dumps.md), or use a [full-database workflow](full-database.md) when a subset is not enough.
-8. [Work with dumps programmatically](programmatic-dumps.md), including YAML-defined dumps and dumps provided in PHP.
+7. [Export only changes](incremental-dumps.md)
+8. [full-database workflow](full-database.md) when a subset is not enough.
+9. [Work with dumps programmatically](programmatic-dumps.md), including YAML-defined dumps and dumps provided in PHP.
 9. Find every setting and command option in the [configuration and command reference](reference.md).
 10. For profiling and performance, see [measure a dump](performance.md) and review the [benchmark results](benchmarks.md).
 
