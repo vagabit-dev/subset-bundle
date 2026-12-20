@@ -42,6 +42,9 @@ final class DatabaseAnonymizerTest extends TestCase
         }
 
         $configuration = ORMSetup::createAttributeMetadataConfiguration([__DIR__.'/../Fixtures/Entity'], true);
+        if (PHP_VERSION_ID >= 80400 && method_exists($configuration, 'enableNativeLazyObjects')) {
+            $configuration->enableNativeLazyObjects(true);
+        }
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration);
         $this->entityManager = method_exists(EntityManager::class, 'create')
             ? EntityManager::create($connection, $configuration)

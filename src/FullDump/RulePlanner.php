@@ -329,7 +329,7 @@ final class RulePlanner
     ): bool {
         return match ($rule->strategy) {
             'fixed', 'null' => true,
-            'hmac' => str_contains(strtolower($platform->getName()), 'postgres')
+            'hmac' => str_contains(DbalNames::platform($platform), 'postgres')
                 && in_array(strtolower($type), ['string', 'text'], true),
             'field' => $this->isSqlFieldRule($rule, $targetColumn, $table, $platform),
             'template' => $this->isSqlTemplateRule($rule, $targetColumn, $table, $platform),
@@ -345,7 +345,7 @@ final class RulePlanner
             return false;
         }
         $sourceColumn = $this->fieldMappingFor($table['fieldMappings'], $sourceField);
-        if ($sourceColumn === null || $this->columnHasPhpRule($table, $sourceColumn, $platform)) {
+        if ($sourceColumn === null || $this->columnHasPhpRule($table, $sourceColumn, $platform, $targetColumn)) {
             return false;
         }
         $sourceType = strtolower($table['columnTypes'][$this->columnKey($sourceColumn)] ?? '');
@@ -356,7 +356,7 @@ final class RulePlanner
             return false;
         }
 
-        return !str_contains(strtolower($platform->getName()), 'mysql')
+        return !str_contains(DbalNames::platform($platform), 'mysql')
             || $this->columnHasNoRule($table, $sourceColumn, $targetColumn);
     }
 
@@ -389,8 +389,8 @@ final class RulePlanner
             if ($column === null || !in_array(strtolower($table['columnTypes'][$this->columnKey($column)] ?? ''), ['string', 'text'], true)) {
                 return false;
             }
-            if ($this->columnHasPhpRule($table, $column, $platform)
-                || (str_contains(strtolower($platform->getName()), 'mysql') && $this->columnHasRule($table, $column))) {
+            if ($this->columnHasPhpRule($table, $column, $platform, $targetColumn)
+                || (str_contains(DbalNames::platform($platform), 'mysql') && $this->columnHasRule($table, $column))) {
                 return false;
             }
         }
@@ -424,9 +424,10 @@ final class RulePlanner
     }
 
     /** @param array<string, mixed> $table */
-    private function columnHasPhpRule(array $table, string $columnName, AbstractPlatform $platform): bool
+    private function columnHasPhpRule(array $table, string $columnName, AbstractPlatform $platform, string $targetColumn): bool
     {
         $columnKey = $this->columnKey($columnName);
+        $targetColumnKey = $this->columnKey($targetColumn);
         if (isset($table['suppressedColumns'][$columnKey])) {
             return true;
         }
@@ -441,10 +442,13 @@ final class RulePlanner
             if ($column === null || $this->columnKey($column) !== $columnKey) {
                 continue;
             }
+            if ($this->columnKey($column) === $targetColumnKey) {
+                continue;
+            }
 
             return match ($rule->strategy) {
                 'fixed', 'null' => false,
-                'hmac' => !str_contains(strtolower($platform->getName()), 'postgres')
+                'hmac' => !str_contains(DbalNames::platform($platform), 'postgres')
                     || !in_array(strtolower($table['columnTypes'][$this->columnKey($columnName)] ?? ''), ['string', 'text'], true),
                 default => true,
             };
@@ -502,7 +506,7 @@ final class RulePlanner
             : $schemaManager->listTableDetails($table);
         foreach ($details->getColumns() as $databaseColumn) {
             if (strcasecmp($databaseColumn->getName(), $column) === 0) {
-                return $databaseColumn->getType()->getName();
+                return DbalNames::type($databaseColumn->getType());
             }
         }
 

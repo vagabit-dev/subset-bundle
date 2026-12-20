@@ -130,7 +130,7 @@ final class DatabaseAnonymizer
 
         throw new \RuntimeException(sprintf(
             'No database copier is available for platform "%s".',
-            $source->getConnection()->getDatabasePlatform()->getName(),
+            DbalNames::platform($source->getConnection()->getDatabasePlatform()),
         ));
     }
 
@@ -336,7 +336,7 @@ final class DatabaseAnonymizer
                 continue;
             }
             foreach ($details->getColumns() as $column) {
-                $type = method_exists($column, 'getTypeName') ? $column->getTypeName() : $column->getType()->getName();
+                $type = method_exists($column, 'getTypeName') ? $column->getTypeName() : DbalNames::type($column->getType());
                 $unmappedColumns[$tableName][$column->getName()] = [
                     'type' => $type,
                     'notnull' => $column->getNotnull(),

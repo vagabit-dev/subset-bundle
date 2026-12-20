@@ -56,7 +56,9 @@ final class ConfigurationTest extends TestCase
             'dumps' => [
                 'full' => [
                     'options' => ['full' => false],
+                    'entities' => ['App\\Entity\\Order'],
                 ],
+                'inherited' => [],
             ],
         ]];
         $config = (new Processor())->processConfiguration(new Configuration(), $input);

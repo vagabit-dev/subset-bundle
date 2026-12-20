@@ -81,7 +81,7 @@ final class SqlUpdateGenerator
         array &$parameters,
         bool $inlineParameters,
     ): string {
-        if (!str_contains(strtolower($platform->getName()), 'postgres')) {
+        if (!str_contains(DbalNames::platform($platform), 'postgres')) {
             throw new \LogicException('SQL HMAC rendering is supported only on PostgreSQL.');
         }
         $secret = $rule->secret ?? $config->secret;
@@ -132,7 +132,7 @@ final class SqlUpdateGenerator
             return $platform->quoteStringLiteral($template);
         }
 
-        return str_contains(strtolower($platform->getName()), 'mysql')
+        return str_contains(DbalNames::platform($platform), 'mysql')
             ? 'CONCAT('.implode(', ', $parts).')'
             : '('.implode(' || ', $parts).')';
     }
@@ -150,7 +150,7 @@ final class SqlUpdateGenerator
 
     private function castToString(string $expression, AbstractPlatform $platform): string
     {
-        $name = strtolower($platform->getName());
+        $name = DbalNames::platform($platform);
 
         return str_contains($name, 'postgres')
             ? 'CAST('.$expression.' AS TEXT)'

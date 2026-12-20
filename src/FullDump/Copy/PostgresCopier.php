@@ -6,6 +6,7 @@ namespace Vagabit\SubsetBundle\FullDump\Copy;
 
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Console\Output\OutputInterface;
+use Vagabit\SubsetBundle\FullDump\DbalNames;
 
 final class PostgresCopier implements DatabaseCopierInterface
 {
@@ -15,8 +16,8 @@ final class PostgresCopier implements DatabaseCopierInterface
 
     public function supports(Connection $source, Connection $target): bool
     {
-        return str_contains(strtolower($source->getDatabasePlatform()->getName()), 'postgres')
-            && str_contains(strtolower($target->getDatabasePlatform()->getName()), 'postgres');
+        return str_contains(DbalNames::platform($source->getDatabasePlatform()), 'postgres')
+            && str_contains(DbalNames::platform($target->getDatabasePlatform()), 'postgres');
     }
 
     public function copy(Connection $source, Connection $target, OutputInterface $output): void

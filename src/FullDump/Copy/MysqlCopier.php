@@ -6,6 +6,7 @@ namespace Vagabit\SubsetBundle\FullDump\Copy;
 
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Console\Output\OutputInterface;
+use Vagabit\SubsetBundle\FullDump\DbalNames;
 
 final class MysqlCopier implements DatabaseCopierInterface
 {
@@ -15,8 +16,8 @@ final class MysqlCopier implements DatabaseCopierInterface
 
     public function supports(Connection $source, Connection $target): bool
     {
-        return str_contains(strtolower($source->getDatabasePlatform()->getName()), 'mysql')
-            && str_contains(strtolower($target->getDatabasePlatform()->getName()), 'mysql');
+        return str_contains(DbalNames::platform($source->getDatabasePlatform()), 'mysql')
+            && str_contains(DbalNames::platform($target->getDatabasePlatform()), 'mysql');
     }
 
     public function copy(Connection $source, Connection $target, OutputInterface $output): void

@@ -34,7 +34,7 @@ final class FullTableStreamer
             foreach ($details->getColumns() as $column) {
                 $name = $column->getName();
                 $columns[] = $name;
-                $type = strtolower($column->getType()->getName());
+                $type = strtolower(DbalNames::type($column->getType()));
                 if (str_contains($type, 'binary') || str_contains($type, 'blob') || str_contains($type, 'large_object')) {
                     $binaryColumns[] = $name;
                 }

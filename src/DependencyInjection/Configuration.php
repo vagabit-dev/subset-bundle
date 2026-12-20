@@ -474,11 +474,13 @@ final class Configuration implements ConfigurationInterface
     private static function hasValidDumpSelections(array $config): bool
     {
         $globalInclude = ($config['options']['include_unmapped_tables'] ?? false) === true;
+        $globalFull = ($config['options']['full'] ?? false) === true;
         foreach ($config['dumps'] ?? [] as $dump) {
             $entities = $dump['entities'] ?? [];
             $tables = $dump['tables'] ?? [];
             $include = $dump['options']['include_unmapped_tables'] ?? $globalInclude;
-            if ($entities === [] && $tables === [] && $include !== true) {
+            $full = $dump['options']['full'] ?? $globalFull;
+            if ($entities === [] && $tables === [] && $include !== true && $full !== true) {
                 return false;
             }
         }

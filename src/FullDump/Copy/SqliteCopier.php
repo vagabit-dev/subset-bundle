@@ -6,13 +6,14 @@ namespace Vagabit\SubsetBundle\FullDump\Copy;
 
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Console\Output\OutputInterface;
+use Vagabit\SubsetBundle\FullDump\DbalNames;
 
 final class SqliteCopier implements DatabaseCopierInterface
 {
     public function supports(Connection $source, Connection $target): bool
     {
-        return str_contains(strtolower($source->getDatabasePlatform()->getName()), 'sqlite')
-            && str_contains(strtolower($target->getDatabasePlatform()->getName()), 'sqlite');
+        return str_contains(DbalNames::platform($source->getDatabasePlatform()), 'sqlite')
+            && str_contains(DbalNames::platform($target->getDatabasePlatform()), 'sqlite');
     }
 
     public function copy(Connection $source, Connection $target, OutputInterface $output): void
