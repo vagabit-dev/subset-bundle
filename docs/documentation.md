@@ -328,6 +328,66 @@ final class NameAnonymizer implements FieldAnonymizerInterface
 
 Code-based `DumpConfig` instances accept an `anonymization` array or `AnonymizationConfig` value object with the same `secret`, `default_strategy`, and `entities` keys.
 
+## Full database anonymization
+
+Full-database workflows require a named anonymization profile so every mapped field and every configured unmapped column is checked strictly before work starts. A field marked `rule: ~`, a missing profile classification, a changed field type, or a removed profile field aborts the operation. Fully unmapped tables with no table rules remain unchanged and are listed as warnings. To intentionally produce a plain copy, use `anonymization: none` together with `allow_plain: true` (or `--allow-plain`); the plain-data guard still applies.
+
+### Anonymize a full database copy in place
+
+Configure a rootless dump with a reviewed profile. Its entity manager may be your normal/default connection; the command's `--connection` names the separate target connection:
+
+```yaml
+vagabit_subset:
+    dumps:
+        full_development_copy:
+            options:
+                full: true
+            anonymization: gdpr
+```
+
+Create the target database first. PostgreSQL and MySQL/MariaDB copy helpers require an empty target database and the matching `pg_dump`/`pg_restore` or `mysqldump`/`mysql` utilities on `PATH`; passwords are passed through `PGPASSWORD` or `MYSQL_PWD`, not command arguments. SQLite copying replaces a file-backed target database. The temporary native dump/copy files are permission-restricted and removed after a successful operation; keep the target and temporary storage protected because the copied source data is not anonymized yet.
+
+```bash
+# Copy the default database into an empty PostgreSQL/MySQL target, then anonymize it.
+bin/console vagabit:subset:anonymize-database full_development_copy --connection=anon --copy-from=default
+
+# An already-created target must be a copy of the default connection when --copy-from is omitted.
+bin/console vagabit:subset:anonymize-database full_development_copy --connection=anon --dry-run
+bin/console vagabit:subset:anonymize-database full_development_copy --connection=anon --force --batch-size=2000
+
+# Emit only SQL-translatable rules; the optional path is created with restricted permissions.
+bin/console vagabit:subset:anonymize-database full_development_copy --connection=anon --sql-only=var/anonymize.sql
+```
+
+The command refuses a target that resolves to the source database, even with `--force`; the source and target must also use the same DBMS platform. Without `--force`, interactive runs ask for confirmation, and non-interactive runs require it. `--dry-run` reports row counts and the SQL/PHP rule split per table without copying or changing data. With `--copy-from`, a dry run validates and reports against the source but does not create the copy.
+
+The in-place pass uses native SQL for conservative `fixed`, `null`, and platform-safe rules, then keyset-paginates PHP-required rules in committed batches. PostgreSQL SQL HMAC requires the `pgcrypto` extension; on MySQL/MariaDB and SQLite HMAC is processed in PHP. `--sql-only` fails with the fields that require PHP; **the generated script embeds the resolved HMAC secret**, so treat it as sensitive and do not commit or share it. The command does not create schema or write the final native dump file; run `pg_dump` or `mysqldump` against the anonymized target when a native artifact is needed.
+
+Review warnings before running: fixed/null replacements on unique-indexed fields can violate constraints, and database triggers or cascades may fire during updates. A failure can leave completed PHP batches or SQL table updates in place; rerun only from a fresh target copy because strategies such as HMAC are not generally idempotent.
+
+### Stream a full SQL or CSV export
+
+The `--full` flag streams every physical table through the anonymizer without collecting a subset graph or creating another database. The selected dump must be rootless and use a strict profile; schema output, entity/table roots, incremental mode, deletion, and summary are incompatible. It exports rows only, not DDL, so the destination must already have a compatible schema.
+
+```yaml
+vagabit_subset:
+    dumps:
+        full_sql_export:
+            options:
+                full: true
+                header: rich
+            anonymization: gdpr
+            format: sql
+```
+
+```bash
+bin/console vagabit:subset:dump full_sql_export
+bin/console vagabit:subset:dump full_sql_export --full --format=sql
+bin/console vagabit:subset:dump full_sql_export --full --format=csv
+```
+
+SQL output can be loaded into a compatible schema with `vagabit:subset:import`; CSV output is one file per table and is not imported by the bundle. Foreign-key checks are disabled in streamed SQL output, as in the import path, so table order does not need dependency-cycle collection. Full exports still validate the complete profile before opening output files and use bounded batches; database ordering is keyset-based when a primary key exists.
+
 ## Incremental dumps
 
 Incremental dumps compare the collected graph with a manifest containing a key and fingerprint for each record. The default store writes `<manifest_dir>/<dump>.manifest.json`; `incremental.enabled` defaults to `true`, and `manifest_dir` defaults to `%kernel.project_dir%/var/subset`. A normal full dump continues to export the complete graph and updates its manifest only after a successful, non-dry-run export. Use `--no-manifest-update` to leave the stored state unchanged.

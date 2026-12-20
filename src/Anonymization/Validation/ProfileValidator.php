@@ -19,14 +19,25 @@ final class ProfileValidator
     ) {
     }
 
-    public function validate(DumpConfig $dump, string $profileName, AnonymizationScope $scope, string $configDirectory): ValidationReport
-    {
+    public function validate(
+        DumpConfig $dump,
+        string $profileName,
+        AnonymizationScope $scope,
+        string $configDirectory,
+        bool $requireUnmappedDefaults = true,
+    ): ValidationReport {
         $profile = $this->profiles->get($profileName);
-        return $this->validateProfile($dump, $profileName, $profile, $scope, $configDirectory);
+        return $this->validateProfile($dump, $profileName, $profile, $scope, $configDirectory, $requireUnmappedDefaults);
     }
 
-    public function validateProfile(DumpConfig $dump, string $profileName, AnonymizationProfile $profile, AnonymizationScope $scope, string $configDirectory): ValidationReport
-    {
+    public function validateProfile(
+        DumpConfig $dump,
+        string $profileName,
+        AnonymizationProfile $profile,
+        AnonymizationScope $scope,
+        string $configDirectory,
+        bool $requireUnmappedDefaults = true,
+    ): ValidationReport {
         $issues = [];
 
         foreach ($profile->entities as $class => $entityProfile) {
@@ -105,7 +116,7 @@ final class ProfileValidator
                             $issues[] = new ValidationIssue(IssueType::Unreviewed, $table, $column, $tableFile, $profileField->line, null, $metadata['type'], 'column is still marked for review');
                         }
                     }
-                    if ($metadata['notnull'] && $metadata['default'] === null) {
+                    if ($requireUnmappedDefaults && $metadata['notnull'] && $metadata['default'] === null) {
                         $issues[] = new ValidationIssue(IssueType::UnmappedColumn, $table, $column, $tableFile, $profileField?->line, null, $metadata['type'], 'NOT NULL unmapped column has no database default');
                     }
                 }

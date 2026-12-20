@@ -38,6 +38,7 @@ final class DumpOptions
         public readonly string $header = self::HEADER_SIMPLE,
         public readonly bool $deterministicOrder = true,
         public readonly bool $strict = false,
+        public readonly bool $full = false,
     ) {
         if (!in_array($header, [self::HEADER_NONE, self::HEADER_SIMPLE, self::HEADER_RICH], true)) {
             throw new \InvalidArgumentException(sprintf('Invalid header mode "%s"; expected "none", "simple", or "rich".', $header));
@@ -136,6 +137,10 @@ final class DumpOptions
         if (!is_bool($strict)) {
             throw new \InvalidArgumentException('The strict option must be a boolean.');
         }
+        $full = $options['full'] ?? false;
+        if (!is_bool($full)) {
+            throw new \InvalidArgumentException('The full option must be a boolean.');
+        }
 
         return new self(
             (bool) ($options['disable_foreign_keys'] ?? true),
@@ -154,6 +159,7 @@ final class DumpOptions
             $header,
             $deterministicOrder,
             $strict,
+            $full,
         );
     }
 
@@ -177,6 +183,7 @@ final class DumpOptions
             $this->header,
             $this->deterministicOrder,
             $this->strict,
+            $this->full,
         );
     }
 
@@ -199,6 +206,7 @@ final class DumpOptions
             $header,
             $this->deterministicOrder,
             $this->strict,
+            $this->full,
         );
     }
 
@@ -221,6 +229,7 @@ final class DumpOptions
             $this->header,
             $deterministicOrder,
             $this->strict,
+            $this->full,
         );
     }
 
@@ -247,6 +256,7 @@ final class DumpOptions
             'header' => $this->header,
             'deterministic_order' => $this->deterministicOrder,
             'strict' => $this->strict,
+            'full' => $this->full,
         ];
     }
 }

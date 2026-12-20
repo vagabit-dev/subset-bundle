@@ -14,6 +14,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Vagabit\SubsetBundle\Config\AdHocDumpFactory;
 use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Config\DumpRegistry;
+use Vagabit\SubsetBundle\Config\DumpOptions;
 use Vagabit\SubsetBundle\Dumper\DeleteResult;
 use Vagabit\SubsetBundle\Dumper\DiscoveryReport;
 use Vagabit\SubsetBundle\Dumper\SubsetDeleter;
@@ -44,6 +45,7 @@ final class SubsetDumpCommand extends Command
             ->addArgument('dumps', InputArgument::IS_ARRAY | InputArgument::OPTIONAL, 'Dump names (omit to run all configured dumps).')
             ->addOption('output-dir', null, InputOption::VALUE_REQUIRED, 'Override the output directory for this invocation.')
             ->addOption('format', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Override export formats (repeat the option or separate formats with commas).')
+            ->addOption('full', null, InputOption::VALUE_NONE, 'Stream every table through the anonymizer instead of collecting subset roots.')
             ->addOption('allow-plain', null, InputOption::VALUE_NONE, 'Allow an explicitly plain dump to export data without anonymization.')
             ->addOption('header', null, InputOption::VALUE_REQUIRED, 'Override SQL header mode: "none", "simple" or "rich".')
             ->addOption('deterministic', null, InputOption::VALUE_NEGATABLE, 'Enable or disable canonical record ordering.')
@@ -101,6 +103,7 @@ final class SubsetDumpCommand extends Command
         $allowPlain = (bool) $input->getOption('allow-plain');
         $autodiscovery = (bool) $input->getOption('autodiscovery');
         $noAutodiscovery = (bool) $input->getOption('no-autodiscovery');
+        $fullOption = (bool) $input->getOption('full');
         $incrementalValue = $input->getOption('incremental');
         $incrementalRequested = $input->hasParameterOption('--incremental') || ($incrementalValue !== null && $incrementalValue !== false);
         $incrementalMode = null;
@@ -122,6 +125,7 @@ final class SubsetDumpCommand extends Command
             || ($input->getOption('header') !== null && ($delete || $summary || $list || $checkCycles))
             || ($input->getOption('deterministic') !== null && ($delete || $summary || $list || $checkCycles))
             || ($delete && ($input->getOption('output-dir') || $input->getOption('format') !== [] || $input->getOption('schema') || $input->getOption('involved-schema') || $input->getOption('check-cycles')))
+            || ($fullOption && ($delete || $summary || $checkCycles || $list || $incrementalRequested || $noManifestUpdate || $incrementalReset || $entityClass !== null || $idsOption !== null || $autodiscovery || $noAutodiscovery || $input->getOption('autodiscovery-depth') !== null || $input->getOption('autodiscovery-exclude') !== [] || $input->getOption('schema') || $input->getOption('involved-schema')))
             || (!$delete && $input->getOption('check-cycles') && $input->getOption('dry-run'))
             || ($incrementalRequested && ($delete || $summary || $checkCycles || $list))
             || ($incrementalReset && !$incrementalRequested)
@@ -163,13 +167,16 @@ final class SubsetDumpCommand extends Command
                 $dumps[] = $this->adHocDumpFactory->create($entityClass, $ids, $base);
             } else {
                 $names = $argumentNames === [] ? array_keys($all) : $argumentNames;
-                if ($names === []) {
+                if ($names === [] && $fullOption) {
+                    $dumps = [new DumpConfig('full-database', 'default', options: new DumpOptions(full: true))];
+                } elseif ($names === []) {
                     $io->error('No subset dumps are configured.');
 
                     return Command::FAILURE;
-                }
-                foreach ($names as $name) {
-                    $dumps[] = $this->dumpRegistry->get((string) $name);
+                } else {
+                    foreach ($names as $name) {
+                        $dumps[] = $this->dumpRegistry->get((string) $name);
+                    }
                 }
             }
 
@@ -208,6 +215,19 @@ final class SubsetDumpCommand extends Command
             return Command::FAILURE;
         }
 
+        foreach ($dumps as $dump) {
+            if (($fullOption || $dump->options->full)
+                && ($delete || $summary || $checkCycles || $incrementalRequested || $noManifestUpdate || $incrementalReset
+                    || $entityClass !== null || $idsOption !== null || $autodiscovery || $noAutodiscovery
+                    || $input->getOption('autodiscovery-depth') !== null || $input->getOption('autodiscovery-exclude') !== []
+                    || $input->getOption('schema') || $input->getOption('involved-schema')
+                    || $dump->options->unmappedTablesExclude !== [] || $dump->incrementalDefaultMode !== null)) {
+                $io->error('Full database exports cannot be combined with roots, schema output, deletion, summary, or incremental options.');
+
+                return Command::FAILURE;
+            }
+        }
+
         if ($checkCycles) {
             $status = $this->checkCycles($io, $dumps);
             if ($profile && !$output->isQuiet()) {
@@ -230,6 +250,7 @@ final class SubsetDumpCommand extends Command
                 ? SubsetDumper::SCHEMA_FULL
                 : ($input->getOption('involved-schema') ? SubsetDumper::SCHEMA_INVOLVED : null);
             foreach ($dumps as $dump) {
+                $fullDump = $fullOption || $dump->options->full;
                 if ($summary) {
                     $io->text(sprintf('Summarizing subset "%s"...', $dump->name));
                     $report = $this->subsetDumper->summarize($dump, new ConsoleProgressListener($output));
@@ -267,7 +288,7 @@ final class SubsetDumpCommand extends Command
                     continue;
                 }
 
-                $mode = $incrementalMode ?? ($dump->incrementalDefaultMode === null ? null : IncrementalMode::from($dump->incrementalDefaultMode));
+                $mode = $fullDump ? null : ($incrementalMode ?? ($dump->incrementalDefaultMode === null ? null : IncrementalMode::from($dump->incrementalDefaultMode)));
                 $willExport = !$input->getOption('dry-run') && $mode !== IncrementalMode::Report;
                 if ($dump->plain && $willExport) {
                     if (!$dump->allowPlain && !$allowPlain) {
@@ -294,6 +315,7 @@ final class SubsetDumpCommand extends Command
                     !$noManifestUpdate,
                     $incrementalReset,
                     $allowPlain,
+                    $fullDump,
                 );
                 $results[] = $result;
                 $message = $result->changes !== null && $mode === IncrementalMode::Report

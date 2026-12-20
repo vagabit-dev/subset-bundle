@@ -5,25 +5,27 @@ declare(strict_types=1);
 namespace Vagabit\SubsetBundle\Exporter;
 
 /**
- * Describes one table group passed to an AbstractTableDumpExporter.
+ * Describes one physical table passed to an AbstractTableDumpExporter or streaming exporter.
  *
- * Column lists preserve first-seen order while combining the columns of every record in the
- * table. A row passed to writeRow() contains every column in this union; columns absent from an
- * individual record have a null value.
+ * Column lists preserve schema order. A row passed to writeRow() or writeRows() contains these
+ * columns; columns absent from an individual record have a null value.
  */
 final class TableInfo
 {
     /**
-     * @param string       $name          Logical table name used by records in the graph.
-     * @param list<string> $columns       Union of this table's columns in first-seen order.
+     * @param string       $name          Physical table name.
+     * @param list<string> $columns       Ordered table columns from Doctrine DBAL metadata.
      * @param list<string> $binaryColumns Columns identified as binary by at least one record.
      * @param int          $recordCount   Number of records that will be written for this table.
+     * @param list<string> $primaryKey    Physical primary-key columns, if available.
      */
     public function __construct(
         public readonly string $name,
         public readonly array $columns,
         public readonly array $binaryColumns,
         public readonly int $recordCount,
+        public readonly ?string $autoIncrementColumn = null,
+        public readonly array $primaryKey = [],
     ) {
     }
 

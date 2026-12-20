@@ -6,7 +6,7 @@ namespace Vagabit\SubsetBundle\Exporter;
 
 use Vagabit\SubsetBundle\Dumper\Record;
 
-final class CsvDumpExporter extends AbstractTableDumpExporter
+final class CsvDumpExporter extends AbstractTableDumpExporter implements StreamingDumpExporterInterface
 {
     /** @var array<string, resource> */
     private array $handles = [];
@@ -29,6 +29,17 @@ final class CsvDumpExporter extends AbstractTableDumpExporter
     /** @var array<string, true> */
     private array $usedFileNames = [];
 
+    /** @var resource|null */
+    private $streamHandle = null;
+
+    /** @var array<string, string> */
+    private array $streamFilePaths = [];
+
+    /** @var array<string, true> */
+    private array $streamHeadersWritten = [];
+
+    private ?string $streamCurrentTable = null;
+
     public function __construct(private readonly string $nullValue = '')
     {
     }
@@ -50,11 +61,63 @@ final class CsvDumpExporter extends AbstractTableDumpExporter
         }
     }
 
-    protected function begin(ExportContext $context): void
+    public function begin(ExportContext $context): void
     {
+        if ($this->currentContext !== null) {
+            throw new \LogicException('The CSV exporter already has an active export.');
+        }
+        $this->closeStreamingTable();
+        $this->streamFilePaths = [];
+        $this->streamHeadersWritten = [];
+        $this->ensureDirectory($context->outputPath, 'Unable to create CSV dump directory "%s".');
         $this->usedFileNames = [];
         $this->updateKeys = $context->updateKeys;
         $this->currentContext = $context;
+    }
+
+    public function writeRows(TableInfo $table, iterable $rows): void
+    {
+        $context = $this->currentContext();
+        $tableKey = $table->name;
+        if ($this->streamCurrentTable !== $tableKey) {
+            $this->closeStreamingTable();
+            $this->streamCurrentTable = $tableKey;
+            if (!isset($this->streamFilePaths[$tableKey])) {
+                $fileName = $this->fileName($table->name, false);
+                $this->streamFilePaths[$tableKey] = rtrim($context->outputPath, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$fileName;
+            }
+            $this->currentFile = $this->streamFilePaths[$tableKey];
+            $this->currentColumns = $table->columns;
+            if (!isset($this->streamHeadersWritten[$tableKey])) {
+                $this->streamHandle = $this->openFile($this->currentFile, 'Unable to write CSV dump to "%s".');
+                $this->writeCsvRow($table->columns, $this->streamHandle, $this->currentFile);
+                $this->streamHeadersWritten[$tableKey] = true;
+            } else {
+                $this->streamHandle = $this->openAppendFile($this->currentFile);
+            }
+        }
+
+        if ($this->streamHandle === null) {
+            throw new \LogicException('The CSV streaming table was not initialized.');
+        }
+        foreach ($rows as $row) {
+            $values = [];
+            foreach ($table->columns as $column) {
+                $values[] = $this->encodeValue($row[$column] ?? null, $table->isBinary($column));
+            }
+            $this->writeCsvRow($values, $this->streamHandle, $this->currentFile);
+        }
+    }
+
+    public function finish(): void
+    {
+        $this->closeStreamingTable();
+        if ($this->currentContext !== null) {
+            $this->end($this->currentContext);
+        }
+        $this->streamCurrentTable = null;
+        $this->streamFilePaths = [];
+        $this->streamHeadersWritten = [];
     }
 
     protected function beginTable(TableInfo $table, ExportContext $context): void
@@ -139,8 +202,32 @@ final class CsvDumpExporter extends AbstractTableDumpExporter
 
     protected function end(ExportContext $context): void
     {
+        $this->closeStreamingTable();
         $this->currentContext = null;
         $this->updateKeys = [];
+    }
+
+    private function closeStreamingTable(): void
+    {
+        if (is_resource($this->streamHandle)) {
+            $this->closeFile($this->streamHandle);
+        }
+        $this->streamHandle = null;
+        $this->streamCurrentTable = null;
+    }
+
+    /** @return resource */
+    private function openAppendFile(string $file)
+    {
+        $handle = @fopen($file, 'ab');
+        if ($handle === false || !flock($handle, LOCK_EX)) {
+            if (is_resource($handle)) {
+                fclose($handle);
+            }
+            throw new \RuntimeException(sprintf('Unable to write CSV dump to "%s".', $file));
+        }
+
+        return $handle;
     }
 
     private function encodeValue(mixed $value, bool $binary): string

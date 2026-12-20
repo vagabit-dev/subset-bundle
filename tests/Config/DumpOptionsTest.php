@@ -156,4 +156,23 @@ final class DumpOptionsTest extends TestCase
             }
         }
     }
+
+    public function testFullDatabaseOptionDefaultsToFalseAndRoundTripsThroughCopies(): void
+    {
+        $defaults = DumpOptions::fromArray([]);
+        self::assertFalse($defaults->full);
+
+        $full = DumpOptions::fromArray(['full' => true]);
+        self::assertTrue($full->full);
+        self::assertTrue($full->withHeader(DumpOptions::HEADER_RICH)->full);
+        self::assertTrue($full->withDeterministicOrder(false)->full);
+        self::assertTrue($full->withAutodiscovery(null, null, false, null)->full);
+        self::assertTrue($full->toArray()['full']);
+    }
+
+    public function testRejectsNonBooleanFullOption(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        DumpOptions::fromArray(['full' => 'yes']);
+    }
 }

@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Table-specific anonymization rules for unmapped Doctrine columns.
 - Opt-in directory-based configuration through `config_dir` (default `null`); directory YAML definitions can be combined with simple configuration, while duplicate dump names are rejected.
 - Added the `symfony/yaml` `^6.4 || ^7.0 || ^8.0` runtime dependency for directory configuration and profile files.
+- Added `vagabit:subset:anonymize-database` with optional DBMS copy helpers, strict profile validation, SQL/PHP anonymization passes, dry-run reporting, and SQL-only script output.
+- Added streaming full-database SQL/CSV exports through `vagabit:subset:dump --full` or `options.full: true`, without collecting the subset graph.
+- Added `symfony/process` `^6.4` for safe PostgreSQL and MySQL/MariaDB copy commands; credentials are supplied through environment variables.
 
 ### Changed
 
