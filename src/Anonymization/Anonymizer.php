@@ -92,6 +92,41 @@ final class Anonymizer
         return $columns;
     }
 
+    /** @param array<string, mixed> $columns @param array<string, FieldRule> $rules @return array<string, mixed> */
+    public function anonymizeColumns(string $table, array $columns, array $rules, AnonymizationConfig $config): array
+    {
+        if ($rules === []) {
+            return $columns;
+        }
+
+        $columnsByLowerName = $this->columnsByLowerName($columns);
+        foreach ($rules as $columnName => $rule) {
+            $column = $columnsByLowerName[strtolower($columnName)] ?? null;
+            if ($column === null) {
+                continue;
+            }
+
+            $originalValue = $columns[$column];
+            $columns[$column] = match ($rule->strategy) {
+                'fixed' => $rule->value,
+                'null' => null,
+                'hmac' => $this->hashValue($originalValue, $rule, $config),
+                default => throw new \InvalidArgumentException(sprintf(
+                    'Table column anonymization for "%s.%s" supports only fixed, null, and hmac strategies.',
+                    $table,
+                    $columnName,
+                )),
+            };
+            $this->logger?->debug('Anonymized unmapped database column.', [
+                'table' => $table,
+                'column' => $column,
+                'strategy' => $rule->strategy,
+            ]);
+        }
+
+        return $columns;
+    }
+
     /**
      * Resolves and validates the effective rules of a class once per configuration (see $resolvedRules). Rules
      * without a strategy and without a default are dropped here, so the per-row loop only sees applicable rules.
@@ -110,9 +145,13 @@ final class Anonymizer
         $classes[] = $className;
         $fields = $this->mappingAccessor->fields($metadata);
         $identifiers = array_fill_keys($this->mappingAccessor->identifiers($metadata), true);
+        $suppressedFields = $config->suppressedFieldsFor($classes);
 
         $resolved = [];
         foreach ($config->rulesFor($classes) as $field => $rule) {
+            if ($suppressedFields[$field] ?? false) {
+                continue;
+            }
             if (!array_key_exists($field, $fields)) {
                 throw new \InvalidArgumentException(sprintf('Cannot anonymize unknown field "%s::%s".', $className, $field));
             }

@@ -44,6 +44,7 @@ final class SubsetDumpCommand extends Command
             ->addArgument('dumps', InputArgument::IS_ARRAY | InputArgument::OPTIONAL, 'Dump names (omit to run all configured dumps).')
             ->addOption('output-dir', null, InputOption::VALUE_REQUIRED, 'Override the output directory for this invocation.')
             ->addOption('format', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Override export formats (repeat the option or separate formats with commas).')
+            ->addOption('allow-plain', null, InputOption::VALUE_NONE, 'Allow an explicitly plain dump to export data without anonymization.')
             ->addOption('header', null, InputOption::VALUE_REQUIRED, 'Override SQL header mode: "none", "simple" or "rich".')
             ->addOption('deterministic', null, InputOption::VALUE_NEGATABLE, 'Enable or disable canonical record ordering.')
             ->addOption('list', null, InputOption::VALUE_NONE, 'List configured dumps without creating them.')
@@ -97,6 +98,7 @@ final class SubsetDumpCommand extends Command
         $idsOption = $input->getOption('ids');
         $argumentNames = $input->getArgument('dumps');
         $summary = (bool) $input->getOption('summary');
+        $allowPlain = (bool) $input->getOption('allow-plain');
         $autodiscovery = (bool) $input->getOption('autodiscovery');
         $noAutodiscovery = (bool) $input->getOption('no-autodiscovery');
         $incrementalValue = $input->getOption('incremental');
@@ -266,6 +268,16 @@ final class SubsetDumpCommand extends Command
                 }
 
                 $mode = $incrementalMode ?? ($dump->incrementalDefaultMode === null ? null : IncrementalMode::from($dump->incrementalDefaultMode));
+                $willExport = !$input->getOption('dry-run') && $mode !== IncrementalMode::Report;
+                if ($dump->plain && $willExport) {
+                    if (!$dump->allowPlain && !$allowPlain) {
+                        throw new \InvalidArgumentException(sprintf(
+                            'Plain dump "%s" requires allow_plain: true in its configuration or the --allow-plain option.',
+                            $dump->name,
+                        ));
+                    }
+                    $io->warning(sprintf('Dump "%s" is configured for plain export; its data will be written in clear.', $dump->name));
+                }
                 if ($mode === null) {
                     $io->text(sprintf('Creating dump "%s"...', $dump->name));
                 } else {
@@ -281,6 +293,7 @@ final class SubsetDumpCommand extends Command
                     $mode,
                     !$noManifestUpdate,
                     $incrementalReset,
+                    $allowPlain,
                 );
                 $results[] = $result;
                 $message = $result->changes !== null && $mode === IncrementalMode::Report

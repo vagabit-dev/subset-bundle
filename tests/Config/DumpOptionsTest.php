@@ -52,6 +52,7 @@ final class DumpOptionsTest extends TestCase
         self::assertTrue($options->dumpUnmappedColumns);
         self::assertTrue($options->toArray()['dump_unmapped_columns']);
         self::assertFalse(DumpOptions::fromArray(['dump_unmapped_columns' => false])->dumpUnmappedColumns);
+        self::assertTrue(DumpOptions::fromArray(['dump_unmapped_columns' => true])->dumpUnmappedColumns);
     }
 
     public function testInsertBatchSizeDefaultsToOneRowPerStatementAndRoundTrips(): void

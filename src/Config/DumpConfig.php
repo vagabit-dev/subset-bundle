@@ -16,6 +16,10 @@ final class DumpConfig
     public readonly array $formats;
     /** @var list<TableSelection> */
     public readonly array $tables;
+    public readonly ?string $profile;
+    public readonly bool $plain;
+    public readonly bool $allowPlain;
+    public readonly ?AnonymizationConfig $overrides;
 
     /** @param list<EntitySelection|string|array<string, mixed>> $entities @param list<TableSelection|string|array<string, mixed>> $tables */
     public function __construct(
@@ -29,6 +33,10 @@ final class DumpConfig
         string|array|null $format = null,
         array $tables = [],
         public readonly ?string $incrementalDefaultMode = null,
+        ?string $profile = null,
+        bool $plain = false,
+        bool $allowPlain = false,
+        AnonymizationConfig|array|null $overrides = null,
     ) {
         if ($name === '') {
             throw new \InvalidArgumentException('A dump name cannot be empty.');
@@ -70,6 +78,12 @@ final class DumpConfig
         $this->anonymization = $anonymization instanceof AnonymizationConfig
             ? $anonymization
             : AnonymizationConfig::fromArray($anonymization ?? []);
+        $this->profile = $profile;
+        $this->plain = $plain || $profile === 'none';
+        $this->allowPlain = $allowPlain;
+        $this->overrides = $overrides instanceof AnonymizationConfig
+            ? $overrides
+            : ($overrides === null ? null : AnonymizationConfig::fromArray(['entities' => $overrides]));
     }
 
     public function withHeader(string $header): self
@@ -85,6 +99,10 @@ final class DumpConfig
             $this->formats === [] ? null : $this->formats,
             $this->tables,
             $this->incrementalDefaultMode,
+            $this->profile,
+            $this->plain,
+            $this->allowPlain,
+            $this->overrides,
         );
     }
 
@@ -101,6 +119,10 @@ final class DumpConfig
             $this->formats === [] ? null : $this->formats,
             $this->tables,
             $this->incrementalDefaultMode,
+            $this->profile,
+            $this->plain,
+            $this->allowPlain,
+            $this->overrides,
         );
     }
 }

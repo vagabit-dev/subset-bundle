@@ -10,7 +10,14 @@ use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\TestCase;
+use Vagabit\SubsetBundle\Anonymization\Profile\EffectiveAnonymizationResolver;
+use Vagabit\SubsetBundle\Anonymization\Profile\ProfileCompiler;
+use Vagabit\SubsetBundle\Anonymization\Profile\ProfileRegistry;
+use Vagabit\SubsetBundle\Anonymization\Scope\ScopeResolver;
+use Vagabit\SubsetBundle\Anonymization\Validation\ProfileValidationException;
+use Vagabit\SubsetBundle\Anonymization\Validation\ProfileValidator;
 use Vagabit\SubsetBundle\Config\DumpConfig;
+use Vagabit\SubsetBundle\Config\DumpOptions;
 use Vagabit\SubsetBundle\Config\EntitySelection;
 use Vagabit\SubsetBundle\Dumper\GraphCollector;
 use Vagabit\SubsetBundle\Dumper\MappingAccessor;
@@ -52,6 +59,12 @@ final class SubsetExporterTest extends TestCase
         $sqlFile = $this->outputDirectory.DIRECTORY_SEPARATOR.'country-sql.sql';
         if (is_file($sqlFile)) {
             unlink($sqlFile);
+        }
+        foreach (['country-profile.sql', 'country-plain.sql', 'country-strict.sql', 'country-nonstrict.sql', 'country-unmapped-default.sql', 'country-unmapped-excluded.sql', 'country-unmapped-rule.sql'] as $file) {
+            $path = $this->outputDirectory.DIRECTORY_SEPARATOR.$file;
+            if (is_file($path)) {
+                unlink($path);
+            }
         }
         $bothCsvDirectory = $this->outputDirectory.DIRECTORY_SEPARATOR.'country-both';
         $bothCsvFile = $bothCsvDirectory.DIRECTORY_SEPARATOR.'countries.csv';
@@ -122,6 +135,120 @@ final class SubsetExporterTest extends TestCase
         ], $this->readCsv($result->outputs['csv'].DIRECTORY_SEPARATOR.'countries.csv'));
     }
 
+    public function testSameEntityCanBeExportedWithAProfileOrInClear(): void
+    {
+        $profiles = new ProfileRegistry([
+            'test' => [
+                'entities' => [
+                    Country::class => [
+                        'id' => ['type' => 'integer', 'keep' => true],
+                        'name' => ['type' => 'string', 'strategy' => 'fixed', 'value' => 'profile-mask'],
+                    ],
+                ],
+            ],
+        ]);
+        $resolver = new EffectiveAnonymizationResolver($profiles, new ProfileCompiler());
+        $dumper = $this->createDumper($resolver, [
+            'entities' => [Country::class => ['name' => ['strategy' => 'fixed', 'value' => 'global-mask']]],
+        ]);
+
+        $profile = $dumper->dump(new DumpConfig('country-profile', entities: [Country::class], profile: 'test'));
+        $plain = $dumper->dump(new DumpConfig('country-plain', entities: [Country::class], profile: 'none', allowPlain: true));
+        $profileSql = (string) file_get_contents($profile->file);
+        $plainSql = (string) file_get_contents($plain->file);
+
+        self::assertStringContainsString('profile-mask', $profileSql);
+        self::assertStringNotContainsString('global-mask', $profileSql);
+        self::assertStringContainsString('Exampleland', $plainSql);
+        self::assertStringNotContainsString('profile-mask', $plainSql);
+    }
+
+    public function testStrictProfileFailsBeforeExportAndNonStrictReportsWhileLeavingMissingFieldClear(): void
+    {
+        $profiles = new ProfileRegistry([
+            'review' => [
+                'entities' => [
+                    Country::class => [
+                        'id' => ['type' => 'integer', 'keep' => true],
+                    ],
+                ],
+            ],
+        ]);
+        $resolver = new EffectiveAnonymizationResolver($profiles, new ProfileCompiler());
+        $mappingAccessor = new MappingAccessor();
+        $scopeResolver = new ScopeResolver($mappingAccessor, new \Vagabit\SubsetBundle\Dumper\AssociationPolicy($mappingAccessor));
+        $validator = new ProfileValidator($profiles);
+        $dumper = $this->createDumper($resolver, [
+            'entities' => [Country::class => ['name' => ['strategy' => 'fixed', 'value' => 'global-mask']]],
+        ], $scopeResolver, $validator);
+
+        try {
+            $dumper->dump(new DumpConfig(
+                'country-strict',
+                entities: [Country::class],
+                options: new \Vagabit\SubsetBundle\Config\DumpOptions(strict: true),
+                profile: 'review',
+            ));
+            self::fail('Expected strict validation to fail before export.');
+        } catch (ProfileValidationException $exception) {
+            self::assertStringContainsString('new field, not classified', $exception->getMessage());
+            self::assertFileDoesNotExist($this->outputDirectory.DIRECTORY_SEPARATOR.'country-strict.sql');
+        }
+
+        $result = $dumper->dump(new DumpConfig(
+            'country-nonstrict',
+            entities: [Country::class],
+            profile: 'review',
+        ));
+        $sql = (string) file_get_contents($result->file);
+
+        self::assertStringContainsString('new field, not classified', implode("\n", $result->warnings));
+        self::assertStringContainsString('Exampleland', $sql);
+        self::assertStringNotContainsString('global-mask', $sql);
+    }
+
+    public function testUnmappedColumnsDefaultToIncludedAndCanBeExcludedOrAnonymized(): void
+    {
+        $this->entityManager->getConnection()->executeStatement('ALTER TABLE countries ADD COLUMN legacy_note VARCHAR(50)');
+        $this->entityManager->getConnection()->executeStatement("UPDATE countries SET legacy_note = 'personal-note'");
+
+        $default = $this->createDumper()->dump(new DumpConfig('country-unmapped-default', entities: [Country::class]));
+        $defaultSql = (string) file_get_contents($default->file);
+        self::assertStringContainsString('legacy_note', $defaultSql);
+        self::assertStringContainsString('personal-note', $defaultSql);
+
+        $excluded = $this->createDumper()->dump(new DumpConfig(
+            'country-unmapped-excluded',
+            entities: [Country::class],
+            options: new DumpOptions(dumpUnmappedColumns: false),
+        ));
+        $excludedSql = (string) file_get_contents($excluded->file);
+        self::assertStringNotContainsString('legacy_note', $excludedSql);
+        self::assertStringNotContainsString('personal-note', $excludedSql);
+
+        $profiles = new ProfileRegistry([
+            'table-rules' => [
+                'tables' => [
+                    'countries' => [
+                        'legacy_note' => ['type' => 'string', 'strategy' => 'fixed', 'value' => 'masked-note'],
+                    ],
+                ],
+            ],
+        ]);
+        $resolver = new EffectiveAnonymizationResolver($profiles, new ProfileCompiler());
+        $enabled = $this->createDumper($resolver)->dump(new DumpConfig(
+            'country-unmapped-rule',
+            entities: [Country::class],
+            options: new DumpOptions(dumpUnmappedColumns: true),
+            profile: 'table-rules',
+        ));
+        $enabledSql = (string) file_get_contents($enabled->file);
+
+        self::assertStringContainsString('legacy_note', $enabledSql);
+        self::assertStringContainsString('masked-note', $enabledSql);
+        self::assertStringNotContainsString('personal-note', $enabledSql);
+    }
+
     public function testDryRunCollectsWithoutWritingOutput(): void
     {
         $result = $this->createDumper()->dump(
@@ -168,12 +295,27 @@ final class SubsetExporterTest extends TestCase
         self::assertFileDoesNotExist($sqlFile);
     }
 
-    private function createDumper(): SubsetDumper
+    private function createDumper(
+        ?EffectiveAnonymizationResolver $resolver = null,
+        array $globalAnonymization = [],
+        ?ScopeResolver $scopeResolver = null,
+        ?ProfileValidator $profileValidator = null,
+    ): SubsetDumper
     {
         $registry = $this->createMock(ManagerRegistry::class);
         $registry->method('getManager')->willReturn($this->entityManager);
 
-        return new SubsetDumper(new GraphCollector(new MappingAccessor()), new SqlWriter(), $registry, $this->outputDirectory);
+        return new SubsetDumper(
+            new GraphCollector(new MappingAccessor()),
+            new SqlWriter(),
+            $registry,
+            $this->outputDirectory,
+            globalAnonymization: $globalAnonymization,
+            effectiveAnonymizationResolver: $resolver,
+            scopeResolver: $scopeResolver,
+            profileValidator: $profileValidator,
+            configDirectory: $this->outputDirectory,
+        );
     }
 
     /** @return list<list<string|null>> */

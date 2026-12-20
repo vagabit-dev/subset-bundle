@@ -90,6 +90,59 @@ final class SubsetDumpCommandTest extends TestCase
         self::assertStringContainsString('Wrote 1 records', $dumpTester->getDisplay());
     }
 
+    public function testPlainDumpExportRequiresExplicitPermission(): void
+    {
+        $dump = new DumpConfig('plain', entities: ['App\\Entity\\One'], profile: 'none');
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::never())->method('dump');
+        $tester = new CommandTester(new SubsetDumpCommand(new DumpRegistry(['plain' => $dump]), $dumper));
+
+        self::assertSame(1, $tester->execute(['dumps' => ['plain']]));
+        self::assertStringContainsString('requires allow_plain: true', $tester->getDisplay());
+        self::assertStringContainsString('--allow-plain', $tester->getDisplay());
+    }
+
+    public function testAllowPlainOptionWarnsAndExportsPlainDump(): void
+    {
+        $dump = new DumpConfig('plain', entities: ['App\\Entity\\One'], profile: 'none');
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->willReturn(new DumpResult('plain', '/tmp/plain.sql', 1));
+        $tester = new CommandTester(new SubsetDumpCommand(new DumpRegistry(['plain' => $dump]), $dumper));
+
+        self::assertSame(0, $tester->execute(['dumps' => ['plain'], '--allow-plain' => true]));
+        self::assertStringContainsString('configured for plain export', $tester->getDisplay());
+        self::assertStringContainsString('in clear', $tester->getDisplay());
+    }
+
+    public function testDumpLevelAllowPlainWarnsAndExportsWithoutCommandOption(): void
+    {
+        $dump = new DumpConfig('plain', entities: ['App\\Entity\\One'], profile: 'none', allowPlain: true);
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->willReturn(new DumpResult('plain', '/tmp/plain.sql', 1));
+        $tester = new CommandTester(new SubsetDumpCommand(new DumpRegistry(['plain' => $dump]), $dumper));
+
+        self::assertSame(0, $tester->execute(['dumps' => ['plain']]));
+        self::assertStringContainsString('configured for plain export', $tester->getDisplay());
+        self::assertStringContainsString('in clear', $tester->getDisplay());
+    }
+
+    public function testPlainDryRunDoesNotRequirePermissionOrPrintPlainWarning(): void
+    {
+        $dump = new DumpConfig('plain', entities: ['App\\Entity\\One'], profile: 'none');
+        $dumper = $this->createMock(SubsetDumper::class);
+        $dumper->expects(self::once())
+            ->method('dump')
+            ->willReturn(new DumpResult('plain', '/tmp/plain.sql', 1, dryRun: true));
+        $tester = new CommandTester(new SubsetDumpCommand(new DumpRegistry(['plain' => $dump]), $dumper));
+
+        self::assertSame(0, $tester->execute(['dumps' => ['plain'], '--dry-run' => true]));
+        self::assertStringNotContainsString('written in clear', $tester->getDisplay());
+    }
+
     public function testSingleDumpAndOutputDirectoryOverride(): void
     {
         $registry = new DumpRegistry([
@@ -98,7 +151,7 @@ final class SubsetDumpCommandTest extends TestCase
         $dumper = $this->createMock(SubsetDumper::class);
         $dumper->expects(self::once())
             ->method('dump')
-            ->with(self::isInstanceOf(DumpConfig::class), '/tmp/override', self::isInstanceOf(DumpProgressListenerInterface::class), null, null, false, null, true, false)
+            ->with(self::isInstanceOf(DumpConfig::class), '/tmp/override', self::isInstanceOf(DumpProgressListenerInterface::class), null, null, false, null, true, false, false)
             ->willReturn(new DumpResult('only', '/tmp/override/only.sql', 3));
 
         $tester = new CommandTester(new SubsetDumpCommand($registry, $dumper));
@@ -631,7 +684,7 @@ final class SubsetDumpCommandTest extends TestCase
         $dumper = $this->createMock(SubsetDumper::class);
         $dumper->expects(self::once())
             ->method('dump')
-            ->with($dump, null, self::isInstanceOf(DumpProgressListenerInterface::class), null, null, false, null, true, false)
+            ->with($dump, null, self::isInstanceOf(DumpProgressListenerInterface::class), null, null, false, null, true, false, false)
             ->willReturn(new DumpResult(
                 'tables-only',
                 '/tmp/tables-only.sql',

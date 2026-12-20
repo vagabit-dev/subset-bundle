@@ -6,6 +6,10 @@ namespace Vagabit\SubsetBundle\DependencyInjection;
 
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Config\Definition\Processor;
+use Vagabit\SubsetBundle\Anonymization\AnonymizationConfig;
+use Vagabit\SubsetBundle\Anonymization\FieldRule;
 
 final class Configuration implements ConfigurationInterface
 {
@@ -16,6 +20,13 @@ final class Configuration implements ConfigurationInterface
         $root
             ->children()
                 ->scalarNode('output_dir')->defaultNull()->cannotBeEmpty()->end()
+                ->scalarNode('config_dir')
+                    ->defaultNull()
+                    ->validate()
+                        ->ifTrue(static fn (mixed $value): bool => $value !== null && (!is_string($value) || trim($value) === ''))
+                        ->thenInvalid('The config_dir option must be null or a non-empty directory path.')
+                    ->end()
+                ->end()
                 ->variableNode('format')
                     ->defaultValue(['sql'])
                     ->validate()
@@ -29,6 +40,7 @@ final class Configuration implements ConfigurationInterface
                     ->children()
                         ->enumNode('header')->values(['none', 'simple', 'rich'])->defaultValue('simple')->end()
                         ->booleanNode('deterministic_order')->defaultTrue()->end()
+                        ->booleanNode('strict')->defaultFalse()->end()
                         ->booleanNode('disable_foreign_keys')->defaultTrue()->end()
                         ->scalarNode('follow_many_to_many')
                             ->defaultTrue()
@@ -77,6 +89,36 @@ final class Configuration implements ConfigurationInterface
                         ->arrayNode('entities')->variablePrototype()->end()->defaultValue([])->end()
                     ->end()
                 ->end()
+                ->arrayNode('anonymization_profiles')
+                    ->useAttributeAsKey('name')
+                    ->arrayPrototype()
+                        ->children()
+                            ->scalarNode('secret')->defaultNull()->end()
+                            ->variableNode('default_strategy')
+                                ->defaultNull()
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $value): bool => !self::isValidStrategy($value))
+                                    ->thenInvalid('A profile default_strategy must be a strategy name, a rule map, or null.')
+                                ->end()
+                            ->end()
+                            ->variableNode('entities')
+                                ->defaultValue([])
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $value): bool => !self::isValidProfileFieldMap($value))
+                                    ->thenInvalid('Profile entities must map class names to field maps, and every field must have a type and exactly one of strategy, keep: true, or rule: ~.')
+                                ->end()
+                            ->end()
+                            ->variableNode('tables')
+                                ->defaultValue([])
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $value): bool => !self::isValidTableFieldMap($value))
+                                    ->thenInvalid('Profile tables must map table names to column maps, and every column must have a type and exactly one of strategy, keep: true, or rule: ~.')
+                                ->end()
+                            ->end()
+                        ->end()
+                    ->end()
+                    ->defaultValue([])
+                ->end()
                 ->arrayNode('incremental')
                     ->addDefaultsIfNotSet()
                     ->children()
@@ -106,6 +148,7 @@ final class Configuration implements ConfigurationInterface
                                 ->children()
                                     ->enumNode('header')->values(['none', 'simple', 'rich'])->end()
                                     ->booleanNode('deterministic_order')->end()
+                                    ->booleanNode('strict')->end()
                                     ->booleanNode('disable_foreign_keys')->end()
                                     ->scalarNode('follow_many_to_many')
                                         ->validate()
@@ -143,11 +186,24 @@ final class Configuration implements ConfigurationInterface
                                 ->end()
                             ->end()
                             ->arrayNode('anonymization')
+                                ->beforeNormalization()
+                                    ->ifString()
+                                    ->then(static fn (string $profile): array => ['profile' => $profile])
+                                ->end()
                                 ->addDefaultsIfNotSet()
                                 ->children()
+                                    ->scalarNode('profile')->defaultNull()->cannotBeEmpty()->end()
                                     ->scalarNode('secret')->defaultNull()->end()
                                     ->variableNode('default_strategy')->defaultNull()->end()
                                     ->arrayNode('entities')->variablePrototype()->end()->defaultValue([])->end()
+                                ->end()
+                            ->end()
+                            ->booleanNode('allow_plain')->defaultFalse()->end()
+                            ->variableNode('anonymization_overrides')
+                                ->defaultValue([])
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $value): bool => !self::isValidAnonymizationOverrides($value))
+                                    ->thenInvalid('anonymization_overrides must map entity class names to valid field-rule maps.')
                                 ->end()
                             ->end()
                             ->arrayNode('incremental')
@@ -276,6 +332,56 @@ final class Configuration implements ConfigurationInterface
         return $treeBuilder;
     }
 
+    /** @param array<string, mixed> $dump @return array<string, mixed> */
+    public function processDumpFile(string $name, array $dump): array
+    {
+        $config = (new Processor())->processConfiguration($this, [['dumps' => [$name => $dump]]]);
+
+        return $config['dumps'][$name];
+    }
+
+    public static function processEntityProfileFile(array $config): array
+    {
+        $treeBuilder = new TreeBuilder('entity_profile');
+        $root = $treeBuilder->getRootNode();
+        $root
+            ->children()
+                ->scalarNode('entity')->isRequired()->cannotBeEmpty()->end()
+                ->variableNode('fields')
+                    ->isRequired()
+                    ->validate()
+                        ->ifTrue(static fn (mixed $value): bool => !self::isValidFieldDefinitions($value))
+                        ->thenInvalid('Every profile field must be a map with a non-empty type and exactly one of strategy, keep: true, or rule: ~; use "rule: ~" for fields that are not yet reviewed.')
+                    ->end()
+                ->end()
+            ->end();
+
+        try {
+            return (new Processor())->process($treeBuilder->buildTree(), [$config]);
+        } catch (InvalidConfigurationException $exception) {
+            throw $exception;
+        }
+    }
+
+    /** @param array<string, mixed> $config @return array<string, mixed> */
+    public static function processTableProfileFile(array $config): array
+    {
+        $treeBuilder = new TreeBuilder('table_profile');
+        $root = $treeBuilder->getRootNode();
+        $root
+            ->children()
+                ->variableNode('tables')
+                    ->isRequired()
+                    ->validate()
+                        ->ifTrue(static fn (mixed $value): bool => !self::isValidTableFieldMap($value))
+                        ->thenInvalid('Every table column must have a non-empty type and exactly one of fixed/null/hmac strategy, keep: true, or rule: ~.')
+                    ->end()
+                ->end()
+            ->end();
+
+        return (new Processor())->process($treeBuilder->buildTree(), [$config]);
+    }
+
     private static function isValidFormats(mixed $formats): bool
     {
         if (is_string($formats)) {
@@ -373,6 +479,143 @@ final class Configuration implements ConfigurationInterface
             if ($entities === [] && $tables === [] && $include !== true) {
                 return false;
             }
+        }
+
+        return true;
+    }
+
+    private static function isValidProfileFieldMap(mixed $profiles): bool
+    {
+        if (!is_array($profiles)) {
+            return false;
+        }
+
+        foreach ($profiles as $name => $fields) {
+            if (!is_string($name) || trim($name) === '' || !self::isValidFieldDefinitions($fields)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function isValidTableFieldMap(mixed $tables): bool
+    {
+        if (!is_array($tables)) {
+            return false;
+        }
+
+        foreach ($tables as $table => $columns) {
+            if (!is_string($table) || trim($table) === '' || !self::isValidFieldDefinitions($columns)) {
+                return false;
+            }
+            foreach ($columns as $definition) {
+                if (array_key_exists('keep', $definition) || array_key_exists('rule', $definition)) {
+                    continue;
+                }
+
+                $strategy = $definition['strategy'] ?? null;
+                if (is_array($strategy)) {
+                    $strategy = $strategy['strategy'] ?? null;
+                }
+                if (!is_string($strategy) || !in_array($strategy, ['fixed', 'null', 'hmac'], true)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static function isValidFieldDefinitions(mixed $fields): bool
+    {
+        if (!is_array($fields)) {
+            return false;
+        }
+
+        foreach ($fields as $field => $definition) {
+            if (!is_string($field) || trim($field) === '' || !is_array($definition) || $definition === []) {
+                return false;
+            }
+
+            $type = $definition['type'] ?? null;
+            if (!is_string($type) || trim($type) === '') {
+                return false;
+            }
+
+            $classifications = array_intersect(['strategy', 'keep', 'rule'], array_keys($definition));
+            if (count($classifications) !== 1) {
+                return false;
+            }
+
+            if (array_key_exists('keep', $definition)) {
+                if ($definition['keep'] !== true || count($definition) !== 2) {
+                    return false;
+                }
+                continue;
+            }
+
+            if (array_key_exists('rule', $definition)) {
+                if ($definition['rule'] !== null || count($definition) !== 2) {
+                    return false;
+                }
+                continue;
+            }
+
+            $allowed = ['type', 'strategy', 'value', 'field', 'template', 'secret', 'algorithm', 'length', 'anonymizer', 'options'];
+            if (array_diff(array_keys($definition), $allowed) !== []) {
+                return false;
+            }
+
+            $rule = $definition;
+            unset($rule['type']);
+            if (is_array($rule['strategy'] ?? null)) {
+                $nested = $rule['strategy'];
+                unset($rule['strategy']);
+                if (!is_array($nested) || array_is_list($nested) || !isset($nested['strategy'])) {
+                    return false;
+                }
+                $rule = array_replace($nested, $rule);
+            }
+
+            try {
+                FieldRule::fromConfig($rule);
+            } catch (\Throwable) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function isValidStrategy(mixed $strategy): bool
+    {
+        if ($strategy === null) {
+            return true;
+        }
+        if (!is_string($strategy) && !is_array($strategy)) {
+            return false;
+        }
+
+        try {
+            FieldRule::fromConfig($strategy);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static function isValidAnonymizationOverrides(mixed $overrides): bool
+    {
+        if (!is_array($overrides)) {
+            return false;
+        }
+
+        try {
+            AnonymizationConfig::fromArray(['entities' => $overrides]);
+        } catch (\Throwable) {
+            return false;
         }
 
         return true;

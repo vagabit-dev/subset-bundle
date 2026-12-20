@@ -48,6 +48,10 @@ final class AdHocDumpFactory
             $base->formats === [] ? null : $base->formats,
             $base->tables,
             $base->incrementalDefaultMode,
+            $base->profile,
+            $base->plain,
+            $base->allowPlain,
+            $base->overrides,
         );
     }
 
@@ -70,6 +74,10 @@ final class AdHocDumpFactory
             $dump->formats === [] ? null : $dump->formats,
             $dump->tables,
             $dump->incrementalDefaultMode,
+            $dump->profile,
+            $dump->plain,
+            $dump->allowPlain,
+            $dump->overrides,
         );
     }
 }

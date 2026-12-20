@@ -133,8 +133,6 @@ final class GraphCollector
     /** @var array<string, array{tables: list<array<string, mixed>>, fallbackIdentifiers: list<array{0: string, 1: string}>}> */
     private array $entityPlans = [];
 
-    /** @var array<string, list<array<string, mixed>>> class => association plans */
-    private array $associationPlans = [];
 
     /** @var array<string, array<string, mixed>> */
     private array $joinTablePlans = [];
@@ -167,6 +165,7 @@ final class GraphCollector
     private readonly IdResolver $idResolver;
     private readonly Anonymizer $anonymizer;
     private readonly BatchedRowFetcher $batchedRowFetcher;
+    private readonly AssociationPolicy $associationPolicy;
     private readonly RecordFingerprinter $recordFingerprinter;
     private AnonymizationConfig $anonymization;
 
@@ -180,10 +179,12 @@ final class GraphCollector
         ?Anonymizer $anonymizer = null,
         private readonly ?SubsetProfiler $profiler = null,
         ?BatchedRowFetcher $batchedRowFetcher = null,
+        ?AssociationPolicy $associationPolicy = null,
     ) {
         $this->idResolver = $idResolver ?? new IdResolver(new IdFileReader());
         $this->anonymizer = $anonymizer ?? new Anonymizer($mappingAccessor, $logger);
         $this->batchedRowFetcher = $batchedRowFetcher ?? new BatchedRowFetcher();
+        $this->associationPolicy = $associationPolicy ?? new AssociationPolicy($mappingAccessor);
         $this->recordFingerprinter = new RecordFingerprinter();
     }
 
@@ -227,7 +228,6 @@ final class GraphCollector
         $this->metadataByClass = [];
         $this->versionFieldsByClass = [];
         $this->entityPlans = [];
-        $this->associationPlans = [];
         $this->joinTablePlans = [];
         $this->tableKeysByClass = [];
         $this->rowLayouts = [];
@@ -520,53 +520,7 @@ final class GraphCollector
 
     private function buildReferencingIndex(): void
     {
-        $metadataFactory = $this->entityManager->getMetadataFactory();
-        foreach ($metadataFactory->getAllMetadata() as $metadata) {
-            $class = $this->mappingAccessor->className($metadata);
-            $mappedSuperclass = method_exists($metadata, 'isMappedSuperclass')
-                ? $metadata->isMappedSuperclass()
-                : (bool) $this->mappingAccessor->value($metadata, 'isMappedSuperclass', false);
-            if ($class === '' || $mappedSuperclass || $this->isAutodiscoveryExcluded($class)) {
-                continue;
-            }
-
-            foreach ($this->mappingAccessor->associations($metadata) as $field => $association) {
-                if (!$this->mappingAccessor->isOwning($association) || !$this->mappingAccessor->isToOne($association)) {
-                    continue;
-                }
-
-                $target = (string) $this->mappingAccessor->value($association, 'targetEntity', '');
-                if ($target === '') {
-                    continue;
-                }
-
-                $associationClass = (string) $this->mappingAccessor->value($association, 'sourceEntity', $class);
-                if ($associationClass === '' || $metadataFactory->isTransient($associationClass)) {
-                    $associationClass = $class;
-                }
-                if ($this->isAutodiscoveryExcluded($associationClass)) {
-                    continue;
-                }
-
-                $nullable = !(bool) $this->mappingAccessor->value($association, 'id', false);
-                foreach ($this->mappingAccessor->associationJoinColumns($association) as $joinColumn) {
-                    if ($this->mappingAccessor->value($joinColumn, 'nullable', true) === false) {
-                        $nullable = false;
-                        break;
-                    }
-                }
-
-                $this->referencingIndex[$target][$associationClass."\0".$field] = [
-                    'class' => $associationClass,
-                    'field' => (string) $field,
-                    'target' => $target,
-                    'nullable' => $nullable,
-                ];
-            }
-        }
-        foreach ($this->referencingIndex as $target => $associations) {
-            $this->referencingIndex[$target] = array_values($associations);
-        }
+        $this->referencingIndex = $this->associationPolicy->referencingIndex($this->entityManager, $this->autodiscoveryExclude);
     }
 
     /** @param list<array{0: object, 1: int}> $batch */
@@ -829,13 +783,7 @@ final class GraphCollector
 
     private function isAutodiscoveryExcluded(string $class): bool
     {
-        foreach ($this->autodiscoveryExclude as $excludedClass) {
-            if ($class === $excludedClass || is_a($class, $excludedClass, true)) {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->associationPolicy->isExcluded($class, $this->autodiscoveryExclude);
     }
 
     private function followAllAssociations(object $entity): void
@@ -1306,7 +1254,7 @@ final class GraphCollector
         $this->entityManager->initializeObject($entity);
         foreach ($this->associationPlan($metadata) as $plan) {
             if (!$plan['owning']) {
-                if ($this->followManyToManyMode === DumpOptions::FOLLOW_MANY_TO_MANY_BOTH && $plan['manyToMany']) {
+                if ($this->associationPolicy->followsManyToMany($plan, $this->followManyToManyMode)) {
                     $relatedEntities = $this->mappingAccessor->fieldValue($metadata, $entity, $plan['field']);
                     if (is_iterable($relatedEntities)) {
                         foreach ($relatedEntities as $relatedEntity) {
@@ -1336,7 +1284,7 @@ final class GraphCollector
                     ];
                 }
             } elseif ($plan['manyToMany']) {
-                if ($this->followManyToManyMode === DumpOptions::FOLLOW_MANY_TO_MANY_NONE) {
+                if (!$this->associationPolicy->followsManyToMany($plan, $this->followManyToManyMode)) {
                     continue;
                 }
                 $targets = $this->mappingAccessor->fieldValue($metadata, $entity, $plan['field']);
@@ -1440,8 +1388,10 @@ final class GraphCollector
         array $row,
     ): string {
         $layout = $this->rowLayout($table, $row, $identifierColumns);
-        foreach ($layout['unmappedColumns'] as $column) {
-            unset($row[$column]);
+        if (!$this->dumpUnmappedColumns) {
+            foreach ($layout['unmappedColumns'] as $column) {
+                unset($row[$column]);
+            }
         }
         $fingerprint = $this->recordFingerprinter->fingerprint($row);
         $version = $this->versionForEntity($metadata, $row);
@@ -1455,6 +1405,16 @@ final class GraphCollector
             $row,
             $this->anonymization,
         );
+        if ($this->dumpUnmappedColumns && $layout['unmappedColumns'] !== []) {
+            $unmappedValues = array_intersect_key($columns, array_fill_keys($layout['unmappedColumns'], true));
+            $anonymizedUnmappedValues = $this->anonymizer->anonymizeColumns(
+                $table['table'],
+                $unmappedValues,
+                $this->anonymization->tableRulesFor($table['table']),
+                $this->anonymization,
+            );
+            $columns = array_replace($columns, $anonymizedUnmappedValues);
+        }
 
         // Links must use the original values (e.g. an anonymized column referenced by a join table), but the record
         // holds the anonymized ones. Only the values that differ are kept; the others are read from the record.
@@ -1566,18 +1526,16 @@ final class GraphCollector
         }
 
         $unmappedColumns = [];
-        if (!$this->dumpUnmappedColumns) {
-            foreach ($rowColumns as $column) {
-                if (!isset($mappedColumns[strtolower((string) $column)])) {
-                    $unmappedColumns[] = (string) $column;
-                }
+        foreach ($rowColumns as $column) {
+            if (!isset($mappedColumns[strtolower((string) $column)])) {
+                $unmappedColumns[] = (string) $column;
             }
-            if ($unmappedColumns !== []) {
-                $columnsByLowerName = $this->columnsByLowerName(array_values(array_diff(
-                    array_map('strval', $rowColumns),
-                    $unmappedColumns,
-                )));
-            }
+        }
+        if (!$this->dumpUnmappedColumns && $unmappedColumns !== []) {
+            $columnsByLowerName = $this->columnsByLowerName(array_values(array_diff(
+                array_map('strval', $rowColumns),
+                $unmappedColumns,
+            )));
         }
 
         return $this->rowLayouts[$signature] = [
@@ -1608,6 +1566,26 @@ final class GraphCollector
             $hierarchy[] = $this->entityManager->getClassMetadata($parent);
         }
         $hierarchy[] = $metadata;
+        $hierarchyTables = [];
+        foreach ($hierarchy as $tableMetadata) {
+            $tableName = $this->mappingAccessor->tableName($tableMetadata);
+            if ($tableName !== '') {
+                $hierarchyTables[strtolower($tableName)] = true;
+            }
+        }
+        foreach ($this->entityManager->getMetadataFactory()->getAllMetadata() as $candidate) {
+            $mappedSuperclass = method_exists($candidate, 'isMappedSuperclass')
+                ? $candidate->isMappedSuperclass()
+                : (bool) $this->mappingAccessor->value($candidate, 'isMappedSuperclass', false);
+            if ($mappedSuperclass) {
+                continue;
+            }
+            $candidateTable = $this->mappingAccessor->tableName($candidate);
+            $candidateClass = $this->mappingAccessor->className($candidate);
+            if ($candidateClass !== '' && isset($hierarchyTables[strtolower($candidateTable)])) {
+                $hierarchy[$candidateClass] = $candidate;
+            }
+        }
         usort($hierarchy, fn (object $left, object $right): int => count(class_parents($this->mappingAccessor->className($left)) ?: []) <=> count(class_parents($this->mappingAccessor->className($right)) ?: []));
 
         $platform = $this->platform();
@@ -1621,10 +1599,14 @@ final class GraphCollector
         foreach ($hierarchy as $tableMetadata) {
             $table = $this->mappingAccessor->tableName($tableMetadata);
             $tableKey = strtolower($table);
-            if ($table === '' || isset($seenTables[$tableKey])) {
+            if ($table === '') {
                 continue;
             }
-            $seenTables[$tableKey] = true;
+            if (isset($seenTables[$tableKey])) {
+                $this->appendMappedTableColumns($tables[$seenTables[$tableKey]], $tableMetadata, $quoteStrategy, $platform);
+                continue;
+            }
+            $seenTables[$tableKey] = count($tables);
 
             $fields = $this->mappingAccessor->fields($tableMetadata);
             $identifiers = [];
@@ -1709,6 +1691,58 @@ final class GraphCollector
         return $this->entityPlans[$class] = ['tables' => $tables, 'fallbackIdentifiers' => $fallbackIdentifiers];
     }
 
+    /** @param array<string, mixed> $tablePlan */
+    private function appendMappedTableColumns(array &$tablePlan, object $metadata, object $quoteStrategy, object $platform): void
+    {
+        $knownColumns = [];
+        foreach ($tablePlan['columns'] as [$name]) {
+            $knownColumns[strtolower($name)] = true;
+        }
+        foreach ($this->mappingAccessor->fields($metadata) as $field => $fieldMapping) {
+            $physicalName = $this->mappingAccessor->columnName($fieldMapping, (string) $field);
+            $type = strtolower((string) $this->mappingAccessor->value($fieldMapping, 'type', ''));
+            if (in_array($type, ['binary', 'blob', 'varbinary', 'longblob', 'bytea'], true)) {
+                $tablePlan['binaryColumns'][] = $physicalName;
+            }
+            if (isset($knownColumns[strtolower($physicalName)])) {
+                continue;
+            }
+            $knownColumns[strtolower($physicalName)] = true;
+            $tablePlan['columns'][] = [
+                $physicalName,
+                method_exists($quoteStrategy, 'getColumnName')
+                    ? $quoteStrategy->getColumnName((string) $field, $metadata, $platform)
+                    : $physicalName,
+            ];
+        }
+        foreach ($this->mappingAccessor->associations($metadata) as $association) {
+            foreach ($this->mappingAccessor->associationJoinColumns($association) as $joinColumn) {
+                $physicalName = (string) $this->mappingAccessor->value($joinColumn, 'name', '');
+                if ($physicalName === '' || isset($knownColumns[strtolower($physicalName)])) {
+                    continue;
+                }
+                $knownColumns[strtolower($physicalName)] = true;
+                $tablePlan['columns'][] = [
+                    $physicalName,
+                    method_exists($quoteStrategy, 'getJoinColumnName')
+                        ? $quoteStrategy->getJoinColumnName($joinColumn, $metadata, $platform)
+                        : $physicalName,
+                ];
+            }
+        }
+        $discriminator = $this->mappingAccessor->value($metadata, 'discriminatorColumn');
+        $discriminatorName = (string) $this->mappingAccessor->value($discriminator, 'name', '');
+        if ($discriminatorName !== '' && !isset($knownColumns[strtolower($discriminatorName)])) {
+            $tablePlan['columns'][] = [
+                $discriminatorName,
+                method_exists($quoteStrategy, 'getDiscriminatorColumnName')
+                    ? $quoteStrategy->getDiscriminatorColumnName($metadata, $platform)
+                    : null,
+            ];
+        }
+        $tablePlan['binaryColumns'] = array_values(array_unique($tablePlan['binaryColumns']));
+    }
+
     /**
      * @param array<string, mixed> $table
      * @param array{fallbackIdentifiers: list<array{0: string, 1: string, 2: string}>} $plan
@@ -1746,40 +1780,7 @@ final class GraphCollector
      */
     private function associationPlan(object $metadata): array
     {
-        $class = $this->mappingAccessor->className($metadata);
-        if (isset($this->associationPlans[$class])) {
-            return $this->associationPlans[$class];
-        }
-
-        $plans = [];
-        foreach ($this->mappingAccessor->associations($metadata) as $field => $association) {
-            $owning = $this->mappingAccessor->isOwning($association);
-            $toOne = $this->mappingAccessor->isToOne($association);
-            $joinColumns = [];
-            if ($owning && $toOne) {
-                $isIdentifier = (bool) $this->mappingAccessor->value($association, 'id', false);
-                foreach ($this->mappingAccessor->associationJoinColumns($association) as $joinColumn) {
-                    $joinColumns[] = [
-                        (string) $this->mappingAccessor->value($joinColumn, 'name', ''),
-                        (string) $this->mappingAccessor->value($joinColumn, 'referencedColumnName', ''),
-                        $this->mappingAccessor->value($joinColumn, 'nullable', true) !== false && !$isIdentifier,
-                    ];
-                }
-            }
-
-            $plans[] = [
-                'field' => (string) $field,
-                'association' => $association,
-                'owning' => $owning,
-                'toOne' => $toOne,
-                'toMany' => !$toOne,
-                'manyToMany' => $this->mappingAccessor->isManyToMany($association),
-                'targetClass' => (string) $this->mappingAccessor->value($association, 'targetEntity', ''),
-                'joinColumns' => $joinColumns,
-            ];
-        }
-
-        return $this->associationPlans[$class] = $plans;
+        return $this->associationPolicy->plan($metadata);
     }
 
     /**
@@ -1841,9 +1842,7 @@ final class GraphCollector
             foreach ($this->associationPlan($metadata) as $plan) {
                 $walked = $allCollections
                     ? $plan['toMany']
-                    : $plan['manyToMany'] && ($plan['owning']
-                        ? $this->followManyToManyMode !== DumpOptions::FOLLOW_MANY_TO_MANY_NONE
-                        : $this->followManyToManyMode === DumpOptions::FOLLOW_MANY_TO_MANY_BOTH);
+                    : $this->associationPolicy->followsManyToMany($plan, $this->followManyToManyMode);
                 if (!$walked) {
                     continue;
                 }

@@ -8,6 +8,14 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Psr\Log\LoggerInterface;
 use Vagabit\SubsetBundle\Anonymization\AnonymizationConfig;
+use Vagabit\SubsetBundle\Anonymization\Profile\EffectiveAnonymizationResolver;
+use Vagabit\SubsetBundle\Anonymization\Profile\ProfileCompiler;
+use Vagabit\SubsetBundle\Anonymization\Profile\ProfileRegistry;
+use Vagabit\SubsetBundle\Anonymization\Scope\AnonymizationScope;
+use Vagabit\SubsetBundle\Anonymization\Scope\ScopeResolver;
+use Vagabit\SubsetBundle\Anonymization\Validation\ProfileValidationException;
+use Vagabit\SubsetBundle\Anonymization\Validation\ProfileValidator;
+use Vagabit\SubsetBundle\Anonymization\Validation\Renderer\TextReportRenderer;
 use Vagabit\SubsetBundle\Config\DumpConfig;
 use Vagabit\SubsetBundle\Config\DumpOptions;
 use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
@@ -32,6 +40,11 @@ class SubsetDumper
     private readonly UnmappedTableCollector $unmappedTableCollector;
     private readonly IncrementalPlanner $incrementalPlanner;
     private readonly ?ManifestStoreInterface $manifestStore;
+    private readonly EffectiveAnonymizationResolver $effectiveAnonymizationResolver;
+    private readonly ?ScopeResolver $scopeResolver;
+    private readonly ?ProfileValidator $profileValidator;
+    private readonly TextReportRenderer $reportRenderer;
+    private readonly string $configDirectory;
     /** @var array<string, DumpExporterInterface> */
     private readonly array $exporters;
 
@@ -50,6 +63,11 @@ class SubsetDumper
         ?ManifestStoreInterface $manifestStore = null,
         ?IncrementalPlanner $incrementalPlanner = null,
         private readonly bool $incrementalEnabled = false,
+        ?EffectiveAnonymizationResolver $effectiveAnonymizationResolver = null,
+        ?ScopeResolver $scopeResolver = null,
+        ?ProfileValidator $profileValidator = null,
+        ?TextReportRenderer $reportRenderer = null,
+        string $configDirectory = 'config/subset',
     ) {
         $this->globalAnonymization = $globalAnonymization instanceof AnonymizationConfig
             ? $globalAnonymization
@@ -58,6 +76,11 @@ class SubsetDumper
         $this->unmappedTableCollector = $unmappedTableCollector ?? new UnmappedTableCollector(profiler: $profiler);
         $this->manifestStore = $manifestStore;
         $this->incrementalPlanner = $incrementalPlanner ?? new IncrementalPlanner();
+        $this->effectiveAnonymizationResolver = $effectiveAnonymizationResolver ?? new EffectiveAnonymizationResolver(new ProfileRegistry(), new ProfileCompiler());
+        $this->scopeResolver = $scopeResolver;
+        $this->profileValidator = $profileValidator;
+        $this->reportRenderer = $reportRenderer ?? new TextReportRenderer();
+        $this->configDirectory = $configDirectory;
         $exporters ??= [new SqlDumpExporter($this->sqlWriter, $this->schemaWriter), new CsvDumpExporter()];
         $registeredExporters = [];
         foreach ($exporters as $exporter) {
@@ -83,6 +106,7 @@ class SubsetDumper
         ?IncrementalMode $incremental = null,
         bool $updateManifest = true,
         bool $resetManifest = false,
+        bool $allowPlain = false,
     ): DumpResult
     {
         if ($schema !== null && !in_array($schema, [self::SCHEMA_NONE, self::SCHEMA_FULL, self::SCHEMA_INVOLVED], true)) {
@@ -97,6 +121,12 @@ class SubsetDumper
         if ($incremental === null && $this->incrementalEnabled && $updateManifest && !$dryRun && $this->manifestStore === null) {
             throw new \LogicException('Manifest updates require a ManifestStoreInterface service.');
         }
+        if (!$dryRun && $incremental !== IncrementalMode::Report && $dump->plain && !$dump->allowPlain && !$allowPlain) {
+            throw new \InvalidArgumentException(sprintf(
+                'Plain dump "%s" requires allow_plain: true in its configuration or the --allow-plain option.',
+                $dump->name,
+            ));
+        }
 
         $formats = $this->resolveFormats($dump, $format);
         if (count($formats) > 1 && $dump->outputFile !== null) {
@@ -106,6 +136,29 @@ class SubsetDumper
         if (!$manager instanceof EntityManagerInterface) {
             throw new \RuntimeException(sprintf('Manager "%s" is not a Doctrine ORM entity manager.', $dump->entityManager));
         }
+
+        $scope = null;
+        $validationReport = null;
+        $hasProfile = $dump->profile !== null && $dump->profile !== 'none';
+        $shouldValidate = !$dryRun && $incremental !== IncrementalMode::Report;
+        if ($hasProfile) {
+            if ($this->scopeResolver !== null) {
+                $scope = $this->scopeResolver->resolve($dump, $manager);
+            }
+            if ($shouldValidate) {
+                if ($scope === null || $this->profileValidator === null) {
+                    if ($dump->options->strict) {
+                        throw new \LogicException('Strict anonymization validation services are not configured.');
+                    }
+                } else {
+                    $validationReport = $this->profileValidator->validate($dump, (string) $dump->profile, $scope, $this->configDirectory);
+                    if ($dump->options->strict && $validationReport->hasIssues()) {
+                        throw new ProfileValidationException($validationReport, $this->reportRenderer->render($validationReport));
+                    }
+                }
+            }
+        }
+        $effectiveAnonymization = $this->effectiveAnonymization($dump, $scope);
 
         $this->logger?->debug('Starting subset dump.', ['dump' => $dump->name, 'entity_manager' => $dump->entityManager, 'formats' => $formats]);
         $outputPaths = [];
@@ -156,7 +209,7 @@ class SubsetDumper
                 'Generated At' => (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d\\TH:i:s\\Z'),
                 'Bundle Version' => $version,
                 'PHP Version' => PHP_VERSION,
-                'Config Hash' => (new DumpConfigHasher())->hash($dump, $this->globalAnonymization->merge($dump->anonymization)),
+                'Config Hash' => (new DumpConfigHasher())->hash($dump, $effectiveAnonymization),
             ];
         }
         $contexts = [];
@@ -166,7 +219,7 @@ class SubsetDumper
             $contexts[$selectedFormat] = $context;
         }
 
-        $graph = $this->collect($dump, $progress);
+        $graph = $this->collect($dump, $progress, true, false, $effectiveAnonymization);
         $changes = null;
         $nextManifest = null;
         $updateKeys = [];
@@ -183,7 +236,7 @@ class SubsetDumper
                 $graph,
                 $previous,
                 $incremental ?? IncrementalMode::Changes,
-                $this->globalAnonymization->merge($dump->anonymization),
+                $effectiveAnonymization,
             ));
             $this->profiler?->addRows('incremental.plan', $graph->count());
             $nextManifest = $plan->nextManifest;
@@ -227,7 +280,11 @@ class SubsetDumper
 
         $firstFormat = $formats[0];
         $file = $outputPaths[$firstFormat];
-        $result = new DumpResult($dump->name, $file, $graph->count(), $graph->warnings(), $this->countEntities($graph), $firstFormat, $outputPaths, $dryRun, $changes);
+        $warnings = $graph->warnings();
+        if ($validationReport !== null && $validationReport->hasIssues()) {
+            $warnings[] = $this->reportRenderer->render($validationReport);
+        }
+        $result = new DumpResult($dump->name, $file, $graph->count(), $warnings, $this->countEntities($graph), $firstFormat, $outputPaths, $dryRun, $changes);
         $this->logger?->debug($dryRun || $incremental === IncrementalMode::Report ? 'Subset dump analysis completed.' : 'Subset dump written.', ['dump' => $dump->name, 'outputs' => $outputPaths, 'record_count' => $result->recordCount]);
 
         return $result;
@@ -238,15 +295,14 @@ class SubsetDumper
         ?DumpProgressListenerInterface $progress = null,
         bool $anonymize = true,
         bool $countCutOffs = false,
+        ?AnonymizationConfig $resolvedAnonymization = null,
     ): DumpGraph {
         $manager = $this->managerRegistry->getManager($dump->entityManager);
         if (!$manager instanceof EntityManagerInterface) {
             throw new \RuntimeException(sprintf('Manager "%s" is not a Doctrine ORM entity manager.', $dump->entityManager));
         }
 
-        $anonymization = $anonymize
-            ? $this->globalAnonymization->merge($dump->anonymization)
-            : new AnonymizationConfig();
+        $anonymization = $anonymize ? ($resolvedAnonymization ?? $this->effectiveAnonymization($dump)) : new AnonymizationConfig();
 
         $graph = $this->graphCollector->collect($manager, $dump, $progress, $anonymization, $countCutOffs);
         $this->unmappedTableCollector->collect($manager, $dump, $graph);
@@ -421,5 +477,10 @@ class SubsetDumper
         }
 
         return $exporter->getOutputPath($directory, $dump->name);
+    }
+
+    private function effectiveAnonymization(DumpConfig $dump, ?AnonymizationScope $scope = null): AnonymizationConfig
+    {
+        return $this->effectiveAnonymizationResolver->resolve($dump, $this->globalAnonymization, $scope) ?? new AnonymizationConfig();
     }
 }

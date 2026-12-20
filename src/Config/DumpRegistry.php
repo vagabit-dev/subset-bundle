@@ -18,6 +18,16 @@ final class DumpRegistry
                 continue;
             }
 
+            $anonymization = $dump['anonymization'] ?? null;
+            $profile = $dump['profile'] ?? null;
+            if (is_string($anonymization)) {
+                $profile = $anonymization;
+                $anonymization = [];
+            } elseif (is_array($anonymization) && isset($anonymization['profile'])) {
+                $profile = $anonymization['profile'];
+                unset($anonymization['profile']);
+            }
+
             $this->add(new DumpConfig(
                 (string) $name,
                 (string) ($dump['entity_manager'] ?? 'default'),
@@ -25,10 +35,14 @@ final class DumpRegistry
                 $dump['output_directory'] ?? $dump['output_dir'] ?? null,
                 $dump['output_file'] ?? null,
                 $dump['options'] ?? null,
-                $dump['anonymization'] ?? null,
+                $anonymization,
                 $dump['format'] ?? null,
                 $dump['tables'] ?? [],
                 $dump['incremental_default_mode'] ?? null,
+                $profile,
+                (bool) ($dump['plain'] ?? false),
+                (bool) ($dump['allow_plain'] ?? false),
+                $dump['anonymization_overrides'] ?? null,
             ));
         }
 

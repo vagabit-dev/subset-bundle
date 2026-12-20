@@ -161,7 +161,7 @@ final class SchemaWriterTest extends TestCase
         self::assertStringContainsString('references countries', strtolower(implode("\n", $createTableStatements)));
     }
 
-    public function testUnmappedColumnsAreDumpedByDefaultWithMatchingSchema(): void
+    public function testUnmappedColumnsCanBeEnabledWithMatchingSchema(): void
     {
         $this->entityManager->getConnection()->executeStatement('ALTER TABLE countries ADD legacy_code VARCHAR(32)');
         $country = new Country('Exampleland');
@@ -169,7 +169,11 @@ final class SchemaWriterTest extends TestCase
         $this->entityManager->flush();
         $this->entityManager->getConnection()->executeStatement("UPDATE countries SET legacy_code = 'LEGACY' WHERE name = 'Exampleland'");
 
-        $dump = new DumpConfig('unmapped-default', entities: [new EntitySelection(Country::class, ids: [1])]);
+        $dump = new DumpConfig(
+            'unmapped-enabled',
+            entities: [new EntitySelection(Country::class, ids: [1])],
+            options: new DumpOptions(dumpUnmappedColumns: true),
+        );
         $graph = (new GraphCollector(new MappingAccessor()))->collect($this->entityManager, $dump);
         $record = array_values($graph->records())[0];
         $schemaStatements = (new SchemaWriter())->createStatements($this->entityManager, $graph);

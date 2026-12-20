@@ -1,4 +1,6 @@
 vagabit_subset:
+    # Directory for optional anonymization profiles and per-dump YAML files.
+    config_dir: '%kernel.project_dir%/config/subset'
     # Directory for dump files unless a dump overrides it.
     output_dir: '%kernel.project_dir%/var/subsets'
 
@@ -11,10 +13,11 @@ vagabit_subset:
     # options:
     #     disable_foreign_keys: true
     #     follow_many_to_many: owning # both preserves legacy traversal; none disables it.
+    #     strict: false # Enable profile validation before export; false remains the default.
     #     max_records: 50000 # abort with per-table counts instead of truncating.
     #     reset_sequences: false
     #     transaction: false
-    #     dump_unmapped_columns: true # Include database columns not mapped by Doctrine.
+    #     dump_unmapped_columns: true # Preserves unmapped columns; set false if privacy is a concern.
     #     autodiscovery: false # Find rows that reference roots through owning to-one associations.
     #     autodiscovery_depth: 1 # null means unlimited reverse depth.
     #     autodiscovery_exclude: [] # Entity classes never discovered backwards.
@@ -51,7 +54,7 @@ vagabit_subset:
     #             max_records: 50000
     #             reset_sequences: false
     #             transaction: false
-    #             dump_unmapped_columns: true
+    #             dump_unmapped_columns: true # Default is true; set false to omit unmapped columns.
     #             autodiscovery: true
     #             autodiscovery_depth: 2
     #             autodiscovery_exclude: [App\Entity\AuditLog]

@@ -365,6 +365,24 @@ final class ConfigurationTest extends TestCase
         self::assertTrue($container->hasDefinition(\Vagabit\SubsetBundle\Command\SubsetDumpCommand::class));
     }
 
+    public function testDumpUnmappedColumnsDefaultsToTrueAndCanBeDisabledPerDump(): void
+    {
+        $container = new ContainerBuilder();
+        (new VagabitSubsetExtension())->load([[
+            'dumps' => [
+                'legacy' => ['entities' => ['App\\Entity\\Order']],
+                'private' => [
+                    'entities' => ['App\\Entity\\Order'],
+                    'options' => ['dump_unmapped_columns' => false],
+                ],
+            ],
+        ]], $container);
+
+        self::assertTrue($container->getParameter('vagabit_subset.options')['dump_unmapped_columns']);
+        self::assertTrue($container->getParameter('vagabit_subset.dumps')['legacy']['options']['dump_unmapped_columns']);
+        self::assertFalse($container->getParameter('vagabit_subset.dumps')['private']['options']['dump_unmapped_columns']);
+    }
+
     public function testSupportsGlobalAndPerDumpExportFormats(): void
     {
         $input = [[

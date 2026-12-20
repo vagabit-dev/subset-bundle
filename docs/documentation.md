@@ -17,10 +17,13 @@ The root configuration key is `vagabit_subset`. Configure a global output direct
 ```yaml
 # config/packages/subset.yaml
 vagabit_subset:
+    # Opt in to loading anonymization profiles and per-dump YAML files from this directory.
+    config_dir: '%kernel.project_dir%/config/subset'
     output_dir: '%kernel.project_dir%/var/subsets'
     options:
         header: simple
         deterministic_order: true
+        strict: false
         disable_foreign_keys: true
         follow_many_to_many: owning
         max_records: 50000
@@ -107,7 +110,9 @@ entities:
 
 `max_records` is an optional positive integer that caps the number of exported table records, including join-table rows, rows from inherited entities, and unmapped rows. It can be set globally or per dump; `null` (the default) means unlimited. If the limit is exceeded, collection aborts with the current record count and counts by table instead of silently truncating the graph.
 
-`dump_unmapped_columns` defaults to `true` and may be configured globally or per dump. When enabled, columns present in the database table but not mapped by Doctrine are included in row inserts and generated schema statements. Set it to `false` to omit those columns from both, which is useful when the dump should contain only fields represented by the entity mapping.
+`dump_unmapped_columns` defaults to `true` and may be configured globally or per dump, preserving the previous behavior. Columns not mapped by Doctrine are included in row inserts and generated schema statements; without matching table anonymization rules, their values may be exported unchanged. If this is a privacy concern, set `dump_unmapped_columns: false` globally or on the affected dump. Profile-based dumps validate unmapped columns when the option is enabled.
+
+Directory-based configuration is opt-in: the default `config_dir` is `null`, so `config/subset` is not scanned unless you set `config_dir` to that directory. When enabled, YAML files in its `anonymization/` and `dumps/` subdirectories are loaded alongside simple configuration. Both sources can be used together, but a dump name must not be defined in both places. Directory loading requires the `symfony/yaml` runtime dependency.
 
 `insert_batch_size` defaults to `1`, which writes one `INSERT` statement per row. Set it to a larger value (for example `500`), globally or per dump, to group consecutive rows of the same table and columns into multi-row `INSERT ... VALUES (...), (...)` statements. The dump gets smaller and imports much faster. Oracle always gets one row per statement, and SQL Server batches are capped at 1000 rows.
 
@@ -223,6 +228,88 @@ vagabit_subset:
 ```
 
 Supported strategies are `fixed` (a replacement string in `value`), `field` (copy a scalar from `field`, optionally through a dotted to-one association path), `template` (substitute `{key}` or mapped field paths such as `{email}` and `{address.street}`), `null`, `hmac` (keyed HMAC of the original database value, using `secret` and optionally `algorithm` / `length`), and `custom`. A custom rule uses `anonymizer` to name a registered service ID or a no-argument class implementing `FieldAnonymizerInterface`; `options` is passed to the anonymizer. The `strategy: custom` line may be omitted when `anonymizer` is present. Custom anonymizer services are autoconfigured. HMAC `length` truncates the hexadecimal output; null source values remain null. Per-dump `secret` and `default_strategy` values override their global counterparts. Identifier fields cannot be anonymized, and configured fields must be mapped by Doctrine. The transform is applied to exported rows only; it does not update the source database.
+
+### Reviewed profiles and validation
+
+Profiles classify every mapped field as an anonymization rule, `keep: true`, or `rule: ~` (not yet reviewed). A bare `field: ~` is not a review marker in the legacy format; it means the `null` strategy, so profile files require the explicit `rule: ~` form. Identifier and owning foreign-key fields are implicitly kept. Profile fields marked `keep` or `rule: ~`, and fields missing from the profile, override matching global anonymization rules so those values stay in clear; non-strict exports print the validation report as a warning. A strict dump fails before collection when any validation issue exists.
+
+The original `vagabit_subset.anonymization` and dump-level array configuration remains supported. Define profiles inline under `anonymization_profiles`, or set `config_dir` and split them into files under that directory's `anonymization/` subdirectory:
+
+```yaml
+# config/subset/anonymization/gdpr/Customer.yaml
+entity: App\Entity\Customer
+fields:
+  id: { type: integer, keep: true }
+  email: { type: string, strategy: hmac, length: 16 }
+  status: { type: string, keep: true }
+  phone: { type: string, rule: ~ }
+```
+
+Each profile entity file lists its entity class and field map. Fields require a Doctrine type and exactly one classification. A profile may also define unmapped database-column rules in `config/subset/anonymization/<profile>/tables.yaml`:
+
+```yaml
+tables:
+  legacy_customer_data:
+    legacy_email: { type: string, strategy: hmac, length: 16 }
+    source: { type: string, keep: true }
+    notes: { type: text, rule: ~ }
+```
+
+The same profile may be declared inline in `config/packages/subset.yaml`:
+
+```yaml
+vagabit_subset:
+    anonymization_profiles:
+        gdpr:
+            secret: '%env(SUBSET_HMAC_SECRET)%'
+            entities:
+                App\Entity\Customer:
+                    id: { type: integer, keep: true }
+                    email: { type: string, strategy: hmac, length: 16 }
+                    phone: { type: string, rule: ~ }
+            tables:
+                legacy_customer_data:
+                    source: { type: string, keep: true }
+```
+
+Directory mode also accepts one dump file per name at `<config_dir>/dumps/<dump>.yaml`, using the same keys as an inline dump. Defining the same dump name in both places is an error. Repeated `entity:` values within one profile are also rejected, regardless of file path.
+
+Table rules support `fixed`, `null`, `hmac`, `keep: true`, and `rule: ~`; entity-only strategies such as `field`, `template`, and `custom` are not available without an entity context. When unmapped-column dumping is enabled, schema validation also flags `NOT NULL` columns without a database default. Rows from fully unmapped tables selected through `include_unmapped_tables` are not anonymized or validated by profiles.
+
+Bind a dump to a profile by name. `anonymization: none` explicitly disables all rules and requires an explicit plain-export opt-in:
+
+```yaml
+vagabit_subset:
+    options:
+        strict: true # Optional globally; may also be set per dump.
+    dumps:
+        public_customers:
+            entities: [App\Entity\Customer]
+            anonymization: gdpr
+        local_fixture:
+            entities: [App\Entity\Customer]
+            anonymization: none
+            allow_plain: true
+```
+
+The precedence is dump `anonymization_overrides` > selected profile > global `anonymization`; profiles do not inherit from one another. A dump without an `anonymization` key retains legacy behavior. Plain exports print a warning and are refused unless `allow_plain: true` is set on that dump or `--allow-plain` is passed. The plain guard applies to exports, not `--summary`, `--dry-run`, or delete mode.
+
+Validation issues are grouped by entity and identify the profile file: `+` new field/column, `~` changed type, `-` no longer mapped, `?` still marked `rule: ~`, `!` entity has no profile file, `p` pending file exists, and `u` an unmapped `NOT NULL` column has no default. Strict mode fails on any issue, including removed fields. With strict mode off, issue fields are exported in clear and the report is printed as a warning.
+
+Use the scan command to create a profile, review schema changes, check in CI, or merge pending changes:
+
+```bash
+bin/console vagabit:subset:anonymization:scan public_customers --profile=gdpr --target=dir --write
+bin/console vagabit:subset:anonymization:scan public_customers --check --format=json
+bin/console vagabit:subset:anonymization:scan public_customers --check --format=github
+bin/console vagabit:subset:anonymization:scan public_customers --target=dir --merge
+```
+
+Without `--write`, the command prints the deterministic YAML it would create. A new profile receives complete entity files with IDs/FKs marked `keep` and other fields set to `rule: ~`. For an existing profile, newly scoped entities receive complete files; changes to existing entities become idempotent `*.pending.yaml` files containing only `added`, `removed`, and `changed` entries. Review those differences, replace review markers with a strategy or `keep: true`, then run `--merge`. Pending table changes use `tables.pending.yaml` with the same delta keys grouped by table. Pending files are never loaded as rules. The config target writes `config/packages/subset_anonymization.yaml`; config-target pending files live under `config/subset/pending/<profile>/`, outside Symfony's package configuration directory.
+
+The scope is computed from Doctrine metadata without reading entity rows. It follows the collector's owning-to-one and configured many-to-many edges, explicit `referencing` selections, and reverse-reference autodiscovery depth/exclusions; inherited entity classes and embeddable fields are included. Short-name collisions are placed in namespace subfolders. See [Upgrade to 1.4.0](../UPGRADE.md) for directory-configuration setup notes.
+
+For `--target=config`, pending files are stored under `config/subset/pending/<profile>/`, never in `config/packages`. `--merge --target=config` updates only `config/packages/subset_anonymization.yaml`; it refuses to merge a profile that is not owned by that file. `--target=dir` keeps pending files beside the corresponding entity files.
 
 Custom anonymizers receive the original PHP field value and an `AnonymizationContext` (including the entity, field, identifier, original database value, and configured options) and return the replacement PHP value. The bundle converts that return value with the mapped Doctrine type before writing the dump:
 
@@ -471,9 +558,16 @@ bin/console vagabit:subset:dump orders --autodiscovery --autodiscovery-depth=3 -
 bin/console vagabit:subset:dump --entity='App\Entity\User' --ids=42 --autodiscovery --summary
 bin/console vagabit:subset:dump orders --summary
 bin/console vagabit:subset:dump orders --profile
+bin/console vagabit:subset:dump local_fixture --allow-plain
+bin/console vagabit:subset:anonymization:scan orders --profile=gdpr --write
+bin/console vagabit:subset:anonymization:scan orders --check --format=github
+bin/console vagabit:subset:anonymization:scan orders --check --format=yaml
+bin/console vagabit:subset:anonymization:scan orders --merge
 ```
 
 The output-directory override writes a format-specific destination for each selected dump (`<dump>.sql` for SQL and a `<dump>/` directory for CSV). The command displays every output path and a seed-entity progress bar; `-q` / `--quiet` suppresses all command output. An unknown dump or format is an error and returns a non-zero command status.
+
+`vagabit:subset:anonymization:scan [dump ...]` supports `--profile`, `--target=config|dir`, `--write`, `--check`, `--merge`, and `--format=text|json|github|yaml`. Without `--write`, it prints the deterministic files it would generate. `--check` validates only and exits non-zero when any issue exists; use `--format=json` or `--format=github` for CI. `--merge` applies reviewed pending deltas and leaves files containing `rule: ~` in place.
 
 `--profile` prints elapsed time, SQL query counts, row counts, and memory deltas for seed selection, graph traversal batches, ordering, incremental planning, manifest saves, and each exporter. It also reports total queries and peak memory. Nested phase values are inclusive and overlap; query counting is enabled only while the profile option is active. For representative results, use `--env=prod --no-debug` to avoid Doctrine's debug profiler retaining every query.
 
@@ -524,6 +618,8 @@ Run `bin/console vagabit:subset:dump --check-cycles [dump ...]` to collect the s
 - SQL Server identity columns are bracketed with `IDENTITY_INSERT`. PostgreSQL and SQLite sequence reset statements are emitted only when `reset_sequences` is enabled. Other engines generally advance generated identity values when explicit IDs are imported, but sequence behavior can depend on the platform and schema.
 - Schema export is optional. It includes ORM-mapped tables and sequences and the live DDL for unmapped tables represented in the collected graph; triggers, stored procedures, and database-side generated values are not exported. Raw unmapped-table `where` predicates are trusted configuration, not user filters.
 - Unmapped tables are selected explicitly or with `include_unmapped_tables`; they are not recursively discovered from foreign keys. A linked row can depend on records already in the graph, but its other foreign-key targets are not added automatically. Large whole-table or automatic selections use memory like the rest of the graph; use `max_records` and `unmapped_tables_exclude` to control size.
+- Profiles validate mapped entities and, when `dump_unmapped_columns: true`, unmapped columns on mapped entity tables. Rows in fully unmapped tables selected through `tables:` or `include_unmapped_tables` are not anonymized or profile-validated.
+- Built-in strategies do not include Faker/format-preserving generation, JSON-path anonymization, or date shifting. Use a custom `FieldAnonymizerInterface` for application-specific mapped-field transformations; custom anonymizers are not available for unmapped table columns.
 - Rows, lazy proxies, lazy many-to-many collections and join-table rows are loaded in batches (one query per table, class or association and per batch of 500), so the number of queries depends on the depth of the graph, not on the number of records. The SQL file is streamed to disk while it is written.
 - Large selections are held in memory while the dependency graph is built. Keep seed sets appropriately scoped.
 - The bundle emits PSR-3 debug messages through the configured logger while collecting and writing dumps.

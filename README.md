@@ -27,6 +27,8 @@ The SQL format is intended for fixture creation, focused database analysis or cu
 - Choose a SQL header mode (`none`, `simple`, or `rich`) in configuration or with `--header`.
 - Write records in canonical table/identifier order by default, with a `deterministic_order` configuration option and `--no-deterministic` override.
 - Anonymize configured fields with fixed, field-based, templated, HMAC, null, or custom strategies without changing source data.
+- Bind dumps to reviewed anonymization profiles, validate schema changes, and generate/merge pending review files.
+- Guard explicit plain exports and require every profile field to be classified as a rule, `keep`, or `rule: ~` for review.
 - Export only new records, export new and modified records, or report changes since the previous dump using a versioned manifest.
 - Delete a configured subset transactionally with confirmation, or preview exports and deletions with `--dry-run`.
 - Define dumps in YAML or PHP services, then list, export, delete, and import them with Symfony console commands or bundle services.
@@ -147,7 +149,7 @@ To profile the bundle against its SQLite fixtures, run `php tests/Benchmark/prof
 
 ## Documentation
 
-See the [full documentation](docs/documentation.md) for YAML configuration, unmapped-table selection, ID files and selectors, anonymization, incremental dumps, code-based dumps, commands, and behavior and limitations.
+See the [full documentation](docs/documentation.md) for YAML configuration, unmapped-table selection, ID files and selectors, anonymization profiles and scanning, incremental dumps, code-based dumps, commands, and behavior and limitations. The [Upgrade to 1.4.0 guide](UPGRADE.md) explains the opt-in directory configuration.
 
 ## Contributing
 

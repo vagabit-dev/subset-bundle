@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - Unreleased
+
+### Added
+
+- Named anonymization profiles in simple or directory-based configuration, static scope validation, strict dumps, and the `vagabit:subset:anonymization:scan` command for preview, CI checks, deterministic writes, and pending-file merges.
+- Explicit plain-dump opt-in (`allow_plain` or `--allow-plain`) and validation reports for changed, missing, unreviewed, removed, and unmapped fields.
+- Table-specific anonymization rules for unmapped Doctrine columns.
+- Opt-in directory-based configuration through `config_dir` (default `null`); directory YAML definitions can be combined with simple configuration, while duplicate dump names are rejected.
+- Added the `symfony/yaml` `^6.4 || ^7.0 || ^8.0` runtime dependency for directory configuration and profile files.
+
+### Changed
+
+- `options.dump_unmapped_columns` defaults to `true`, preserving existing exports; set it to `false` if exporting unmapped columns is a privacy concern.
+
 ## [1.3.0] - 2026-12-19
 
 ### Added
@@ -84,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supports PHP >= 8.1, Symfony 6.4 / 7.x / 8.x, Doctrine ORM 2.15+ / 3.x and DBAL 3.6+ / 4.x.
 - Docker Compose development environment, Makefile and GitHub Actions test workflow.
 
+[1.4.0]: https://github.com/vagabit-dev/subset-bundle/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/vagabit-dev/subset-bundle/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/vagabit-dev/subset-bundle/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/vagabit-dev/subset-bundle/compare/v1.1.0...v1.2.0

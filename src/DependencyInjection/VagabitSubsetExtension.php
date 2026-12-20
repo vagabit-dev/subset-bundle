@@ -8,6 +8,7 @@ use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\Extension;
+use Symfony\Component\DependencyInjection\Exception\ParameterNotFoundException;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Vagabit\SubsetBundle\Anonymization\FieldAnonymizerInterface;
 use Vagabit\SubsetBundle\Config\DumpProviderInterface;
@@ -20,15 +21,27 @@ final class VagabitSubsetExtension extends Extension
     public function load(array $configs, ContainerBuilder $container): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), $configs);
+        $configDirectoryEnabled = $config['config_dir'] !== null;
+        $configDir = $this->resolveConfigDir($configDirectoryEnabled ? $config['config_dir'] : '%kernel.project_dir%/config/subset', $container);
+        $directoryConfig = $configDirectoryEnabled
+            ? (new ConfigDirLoader())->load($configDir, $config['dumps'], $config['anonymization_profiles'], $container)
+            : ['dumps' => $config['dumps'], 'profiles' => $config['anonymization_profiles']];
+        $config['dumps'] = $directoryConfig['dumps'];
+        $config['anonymization_profiles'] = $directoryConfig['profiles'];
+        $this->validateProfileAssignments($config['dumps'], $config['anonymization_profiles']);
+
         $container->registerForAutoconfiguration(DumpProviderInterface::class)->addTag(DumpProviderInterface::class);
         $container->registerForAutoconfiguration(IdSelectorInterface::class)->addTag(IdSelectorInterface::class);
         $container->registerForAutoconfiguration(FieldAnonymizerInterface::class)->addTag(FieldAnonymizerInterface::class);
         $container->registerForAutoconfiguration(DumpExporterInterface::class)->addTag(DumpExporterInterface::class);
         $container->setParameter('vagabit_subset.output_dir', $config['output_dir']);
+        $container->setParameter('vagabit_subset.config_dir', $configDir);
+        $container->setParameter('vagabit_subset.config_dir_enabled', $configDirectoryEnabled);
         $container->setParameter('vagabit_subset.format', $config['format']);
         $container->setParameter('vagabit_subset.csv_null_value', $config['csv_null_value']);
         $container->setParameter('vagabit_subset.options', $container->getParameterBag()->resolveValue($config['options']));
         $container->setParameter('vagabit_subset.anonymization', $container->getParameterBag()->resolveValue($config['anonymization']));
+        $container->setParameter('vagabit_subset.anonymization_profiles', $container->getParameterBag()->resolveValue($config['anonymization_profiles']));
         $container->setParameter('vagabit_subset.incremental.enabled', $config['incremental']['enabled']);
         $container->setParameter('vagabit_subset.incremental.manifest_dir', $config['incremental']['manifest_dir']);
         $container->setParameter('vagabit_subset.dumps', $this->createDumps($config, $container));
@@ -67,6 +80,9 @@ final class VagabitSubsetExtension extends Extension
                 }
             }
             unset($table);
+            $anonymization = $dump['anonymization'] ?? [];
+            $profile = $anonymization['profile'] ?? null;
+            unset($anonymization['profile']);
             $dumps[$name] = [
                 'entity_manager' => (string) ($dump['entity_manager'] ?? 'default'),
                 'format' => $dump['format'] ?? $config['format'],
@@ -75,11 +91,41 @@ final class VagabitSubsetExtension extends Extension
                 'output_directory' => $outputDirectory === null ? null : $container->getParameterBag()->resolveValue($outputDirectory),
                 'output_file' => $outputFile === null ? null : $container->getParameterBag()->resolveValue($outputFile),
                 'options' => $options,
-                'anonymization' => $container->getParameterBag()->resolveValue($dump['anonymization'] ?? []),
+                'anonymization' => $container->getParameterBag()->resolveValue($anonymization),
+                'profile' => $profile,
+                'plain' => $profile === 'none',
+                'allow_plain' => $dump['allow_plain'] ?? false,
+                'anonymization_overrides' => $container->getParameterBag()->resolveValue($dump['anonymization_overrides'] ?? []),
                 'incremental_default_mode' => $dump['incremental']['default_mode'] ?? null,
             ];
         }
 
         return $dumps;
+    }
+
+    private function resolveConfigDir(string $configDir, ContainerBuilder $container): string
+    {
+        try {
+            $resolved = $container->getParameterBag()->resolveValue($configDir);
+        } catch (ParameterNotFoundException) {
+            $resolved = $configDir;
+        }
+
+        if (!is_string($resolved)) {
+            throw new \InvalidArgumentException('The config_dir option must resolve to a directory path.');
+        }
+
+        return $resolved;
+    }
+
+    /** @param array<string, array<string, mixed>> $dumps @param array<string, array<string, mixed>> $profiles */
+    private function validateProfileAssignments(array $dumps, array $profiles): void
+    {
+        foreach ($dumps as $name => $dump) {
+            $profile = $dump['anonymization']['profile'] ?? null;
+            if ($profile !== null && $profile !== 'none' && !array_key_exists($profile, $profiles)) {
+                throw new \InvalidArgumentException(sprintf('Dump "%s" references unknown anonymization profile "%s".', $name, $profile));
+            }
+        }
     }
 }

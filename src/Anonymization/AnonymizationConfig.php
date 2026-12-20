@@ -6,11 +6,17 @@ namespace Vagabit\SubsetBundle\Anonymization;
 
 final class AnonymizationConfig
 {
-    /** @param array<string, array<string, FieldRule|null>> $entities */
+    /**
+     * @param array<string, array<string, FieldRule|null>> $entities
+     * @param array<string, array<string, bool>> $suppressedFields
+     * @param array<string, array<string, FieldRule>> $tables
+     */
     public function __construct(
         public readonly ?string $secret = null,
         public readonly ?FieldRule $defaultRule = null,
         public readonly array $entities = [],
+        public readonly array $suppressedFields = [],
+        public readonly array $tables = [],
     ) {
     }
 
@@ -67,10 +73,26 @@ final class AnonymizationConfig
             $entities[$class] = array_replace($entities[$class] ?? [], $fields);
         }
 
+        $suppressedFields = $this->suppressedFields;
+        foreach ($override->entities as $class => $fields) {
+            foreach ($fields as $field => $_rule) {
+                $suppressedFields[$class][$field] = false;
+            }
+        }
+        foreach ($override->suppressedFields as $class => $fields) {
+            $suppressedFields[$class] = array_replace($suppressedFields[$class] ?? [], $fields);
+        }
+        $tables = $this->tables;
+        foreach ($override->tables as $table => $columns) {
+            $tables[$table] = array_replace($tables[$table] ?? [], $columns);
+        }
+
         return new self(
             $override->secret ?? $this->secret,
             $override->defaultRule ?? $this->defaultRule,
             $entities,
+            $suppressedFields,
+            $tables,
         );
     }
 
@@ -80,6 +102,30 @@ final class AnonymizationConfig
         $rules = [];
         foreach ($classes as $class) {
             $rules = array_replace($rules, $this->entities[$class] ?? []);
+        }
+
+        return $rules;
+    }
+
+    /** @param list<string> $classes @return array<string, bool> */
+    public function suppressedFieldsFor(array $classes): array
+    {
+        $suppressed = [];
+        foreach ($classes as $class) {
+            $suppressed = array_replace($suppressed, $this->suppressedFields[$class] ?? []);
+        }
+
+        return $suppressed;
+    }
+
+    /** @return array<string, FieldRule> */
+    public function tableRulesFor(string $table): array
+    {
+        $rules = [];
+        foreach ($this->tables as $configuredTable => $columns) {
+            if (strcasecmp($configuredTable, $table) === 0) {
+                $rules = array_replace($rules, $columns);
+            }
         }
 
         return $rules;

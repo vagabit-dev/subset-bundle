@@ -37,6 +37,7 @@ final class DumpOptions
         public readonly array $unmappedTablesExclude = [],
         public readonly string $header = self::HEADER_SIMPLE,
         public readonly bool $deterministicOrder = true,
+        public readonly bool $strict = false,
     ) {
         if (!in_array($header, [self::HEADER_NONE, self::HEADER_SIMPLE, self::HEADER_RICH], true)) {
             throw new \InvalidArgumentException(sprintf('Invalid header mode "%s"; expected "none", "simple", or "rich".', $header));
@@ -131,6 +132,10 @@ final class DumpOptions
         if (!is_bool($deterministicOrder)) {
             throw new \InvalidArgumentException('The deterministic_order option must be a boolean.');
         }
+        $strict = $options['strict'] ?? false;
+        if (!is_bool($strict)) {
+            throw new \InvalidArgumentException('The strict option must be a boolean.');
+        }
 
         return new self(
             (bool) ($options['disable_foreign_keys'] ?? true),
@@ -148,6 +153,7 @@ final class DumpOptions
             $unmappedTablesExclude,
             $header,
             $deterministicOrder,
+            $strict,
         );
     }
 
@@ -170,6 +176,7 @@ final class DumpOptions
             $this->unmappedTablesExclude,
             $this->header,
             $this->deterministicOrder,
+            $this->strict,
         );
     }
 
@@ -191,6 +198,7 @@ final class DumpOptions
             $this->unmappedTablesExclude,
             $header,
             $this->deterministicOrder,
+            $this->strict,
         );
     }
 
@@ -212,6 +220,7 @@ final class DumpOptions
             $this->unmappedTablesExclude,
             $this->header,
             $deterministicOrder,
+            $this->strict,
         );
     }
 
@@ -237,6 +246,7 @@ final class DumpOptions
             'unmapped_tables_exclude' => $this->unmappedTablesExclude,
             'header' => $this->header,
             'deterministic_order' => $this->deterministicOrder,
+            'strict' => $this->strict,
         ];
     }
 }
