@@ -1,0 +1,190 @@
+# Anonymize selected fields
+
+An export can carry personal information into a less protected environment. Anonymization rules change selected values in the export while leaving the source database unchanged. Start with only the fields that need protection, then use a reviewed profile when you need a repeatable review of every field.
+
+![Configured personal fields are transformed in the exported record](images/anonymization.svg)
+
+## Anonymization and pseudonymization
+
+**Anonymization** aims to prevent a person from being identified from the exported data. **Pseudonymization** replaces identifying values with other values, often consistently, but another source or key may still link them back to a person. Pseudonymized data may still be personal data. A replacement rule alone cannot guarantee that records are anonymous: combinations of fields can still identify someone.
+
+## Add rules to a dump
+
+Rules are keyed by Doctrine entity class and mapped field name. A field without a rule is copied unchanged. A dump-level rule can be added as follows:
+
+```yaml
+dumps:
+    public_customers:
+        entities:
+            - App\Entity\Customer
+        anonymization:
+            entities:
+                App\Entity\Customer:
+                    email:
+                        strategy: fixed
+                        value: '[redacted]'
+                    phone: null
+```
+
+`fixed` writes the same replacement for every selected row. A field rule set to `null` writes the database `NULL` value. The bundle applies transformations only to the exported values; it does not update records in the source database. Identifier fields cannot be changed by entity anonymization rules.
+
+## Built-in strategies
+
+- `fixed`: write the configured `value`.
+- `null`: write a database `NULL` value.
+- `field`: copy a scalar value from another mapped field, optionally through a dotted path of to-one relationships.
+- `template`: build a value from fixed text and mapped values, such as `user-{key}-{email}`.
+- `hmac`: create a stable keyed hash of the original value. Set a secret and optionally an algorithm and output `length`. Protect the secret: anyone who has it can create matching hashes, and matching values may be linkable across records or exports.
+- `custom`: call a registered service or class implementing `FieldAnonymizerInterface`.
+
+Set `default_strategy` to apply a strategy to listed fields that have no specific strategy. For example, `email: {}` uses the default. Fields not listed are not changed. Global rules can be overridden for a named dump.
+
+## Write an application-specific rule
+
+A custom anonymizer receives the original PHP value and an `AnonymizationContext` with information about the entity, field, record identifier, database value, and configured options. It returns the replacement value:
+
+```php
+use Vagabit\SubsetBundle\Anonymization\AnonymizationContext;
+use Vagabit\SubsetBundle\Anonymization\FieldAnonymizerInterface;
+
+final class NameAnonymizer implements FieldAnonymizerInterface
+{
+    public function anonymize(mixed $value, AnonymizationContext $context): mixed
+    {
+        return $context->options['replacement'] ?? '[redacted]';
+    }
+}
+```
+
+Register it as a Symfony service or use a no-argument class. Custom anonymizers apply to mapped entity fields, not columns in fully unmapped tables.
+
+## Review fields with an anonymization profile
+
+An anonymization profile makes field review visible and repeatable. It records how each field should be handled, including fields that are intentionally kept. This helps you spot new or changed fields before exporting data under that profile.
+
+![Profile review identifies fields that changed and need a decision](images/profile-review.svg)
+
+### Classify every field
+
+Each profile field must have a Doctrine type and exactly one of these classifications:
+
+- An anonymization strategy, such as `hmac` or `fixed`.
+- `keep: true` when the field is reviewed and may stay unchanged.
+- `rule: ~` when the field has not been reviewed yet.
+
+An identifier and an owning foreign-key field are treated as kept automatically. A field marked `rule: ~`, a field missing from the profile, or a field whose type changed is reported for review. In strict mode, any such issue prevents the dump from starting. Without strict mode, an issue is a warning; affected values may be exported unchanged. Review warnings before sharing an export.
+
+### Store a profile inline or in files
+
+You can define profiles inline under `anonymization_profiles`, or opt in to directory-based configuration by setting `config_dir`. Directory mode reads profiles from its `anonymization/` subdirectory and named dump files from `dumps/`. The same dump name cannot be defined in both places. Directory mode needs the `symfony/yaml` runtime dependency.
+
+Example profile file at `config/subset/anonymization/gdpr/Customer.yaml`:
+
+```yaml
+entity: App\Entity\Customer
+fields:
+    id: { type: integer, keep: true }
+    email: { type: string, strategy: hmac, length: 16 }
+    status: { type: string, keep: true }
+    phone: { type: string, rule: ~ }
+```
+
+Set `vagabit_subset.config_dir` to `%kernel.project_dir%/config/subset` to load it. Bind a dump to the profile by name:
+
+```yaml
+vagabit_subset:
+    options:
+        strict: true
+    dumps:
+        public_customers:
+            entities: [App\Entity\Customer]
+            anonymization: gdpr
+```
+
+Unmapped columns on mapped entity tables can be listed in `anonymization/<profile>/tables.yaml`. Table rules support `fixed`, `null`, `hmac`, `keep: true`, or `rule: ~`. Profiles do not anonymize or validate rows from fully unmapped tables. Set `dump_unmapped_columns: false` if you do not want unmapped columns from mapped tables in the export.
+
+### Understand plain-export protection
+
+A **plain export** is an export where no value is changed. The bundle tries to make sure this only happens on purpose, never because someone forgot to write a rule. Two mechanisms work together:
+
+- **Profile review.** Profile rules take precedence over global anonymization rules. In a profile, `keep: true` means "someone looked at this field and it may stay unchanged". `rule: ~` or a missing field means the review is not finished. With `strict: true`, the dump refuses to start until every field has a decision.
+- **Plain-export guard.** A dump with `anonymization: none` asks for a completely plain export. It is refused unless the dump sets `allow_plain: true` or the command receives `--allow-plain`. The same guard applies when you anonymize or export a full database.
+
+The guard only applies when files are actually written. `--summary`, `--dry-run` and the incremental `report` mode work without the opt-in, so you can always preview what a dump would contain.
+
+#### Example: when a plain export is acceptable
+
+Some data contains nothing personal, for example a product catalog or a list of countries used as reference data. A plain export is fine here, so the dump says so explicitly:
+
+```yaml
+vagabit_subset:
+    options:
+        strict: true
+    dumps:
+        catalog:
+            entities: [App\Entity\Product, App\Entity\Country]
+            anonymization: none
+            allow_plain: true      # reviewed: these tables contain no personal data
+        public_customers:
+            entities: [App\Entity\Customer]
+            anonymization: gdpr    # personal data: always goes through the profile
+```
+
+Without `allow_plain: true`, `bin/console vagabit:subset:dump catalog` stops with an error that asks you to confirm the plain export. Use `--allow-plain` on the command line for a one-off export, for example a dump you only use on your own machine. Prefer `allow_plain: true` in configuration when the decision is permanent, because it is visible in code review.
+
+#### A typical lifecycle
+
+Suppose a developer adds a `birthDate` field to `Customer` in a new feature branch:
+
+1. **The schema changes.** The `gdpr` profile does not mention `birthDate` yet, so the field has no decision.
+2. **The check fails.** `bin/console vagabit:subset:anonymization:scan public_customers --check` reports the new field and exits with a failure status. With `strict: true`, `vagabit:subset:dump public_customers` also refuses to start. The new value cannot leave the database unchanged by accident.
+3. **A pending file is written.** `bin/console vagabit:subset:anonymization:scan public_customers --target=dir --write` writes the new field to `config/subset/anonymization/gdpr/Customer.pending.yaml`, next to the profile file, with `rule: ~`. The active profile is not changed.
+4. **Someone decides.** In the pending file, the developer, or whoever is responsible for data protection, chooses a rule, for example `birthDate: { type: date_immutable, strategy: null }`, or `keep: true` if the value may be shared.
+5. **The decision is merged.** `bin/console vagabit:subset:anonymization:scan public_customers --target=dir --merge` moves the reviewed field into the profile. The change to `config/subset/anonymization/gdpr/Customer.yaml` is committed and reviewed like any other code.
+6. **Exports work again.** The check passes and the dump uses the new rule.
+
+The same steps apply when a field changes type, because a type change can change what the value contains.
+
+#### Protect the profile in continuous integration
+
+Run the check on every pull request so that a schema change cannot be merged without a decision for its fields. The `github` format shows each problem as an annotation in the pull request:
+
+```yaml
+# .github/workflows/anonymization.yaml
+name: Anonymization profile
+on: [pull_request]
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: '8.3'
+            - run: composer install --no-interaction --no-progress
+            - run: bin/console vagabit:subset:anonymization:scan public_customers --check --format=github
+```
+
+The scan reads only Doctrine mapping information, not rows, so the job does not need a copy of your data. Your application still needs to start, so it must be able to build its Doctrine configuration in CI.
+
+Some advice for CI:
+
+- **Name the dumps that use a profile.** Without dump names, the scan checks every dump and fails on dumps that have no profile, such as `catalog` above.
+- **Never pass `--allow-plain` in automated jobs.** If a scheduled job needs a plain dump, put `allow_plain: true` in that dump's configuration, so the decision is reviewed with the code.
+- **Turn on `strict: true` for dumps that are shared.** The CI check then protects the pull request, and strict mode protects the export itself, even if someone runs it from a branch that skipped CI.
+
+### Scan, review, and merge profile changes
+
+Use the scan command to create a profile, identify schema changes, and check changes in continuous integration (CI):
+
+```bash
+bin/console vagabit:subset:anonymization:scan public_customers --profile=gdpr --target=dir --write
+bin/console vagabit:subset:anonymization:scan public_customers --check --format=json
+bin/console vagabit:subset:anonymization:scan public_customers --check --format=github
+bin/console vagabit:subset:anonymization:scan public_customers --target=dir --merge
+```
+
+The scan uses Doctrine metadata to find fields; it does not read entity rows. Without `--write`, it prints the files it would create. A new profile marks fields that need a decision with `rule: ~`. For an existing profile, new or changed fields are written to `*.pending.yaml` files. Review each pending field, choose a strategy or `keep: true`, then run `--merge` to apply the reviewed changes. Pending files are not loaded as active rules.
+
+Use `--target=dir` for profile files under `config_dir`; `--target=config` writes configuration under `config/packages`. `--check` only validates and exits with a failure status when issues remain. Use `--format=json` or `--format=github` for CI output. Run one of `--write`, `--check`, or `--merge` at a time.

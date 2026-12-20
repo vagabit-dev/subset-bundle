@@ -1,28 +1,45 @@
 # Contributing
 
-## Development and tests
+## Use the provided Docker environment
 
-Install dependencies and run the test suite:
-
-```bash
-composer install
-composer test
-```
-
-The test suite includes graph ordering/cycle cases, configuration/extension behavior, command behavior, and SQL dialect/literal checks. SQLite integration tests use an in-memory database and require the `pdo_sqlite` extension. Use `composer test:strict` to fail when any test is skipped.
-
-Docker is available for running tests with a pinned PHP version without installing PHP locally. Use `make` for short commands; the default PHP version is 8.3:
+This repository includes a Docker environment for development and tests. It is the preferred option: Docker supplies the PHP version and extensions used by the project, so you do not need to install PHP or run Composer on your computer. You need Docker with the Compose plugin and `make`.
 
 ```bash
 make test
 make test PHP=8.2
 make test PHP=8.3 SYMFONY='7.4.*'
+make shell
+make help
+```
+
+`make test` builds and runs the test container, prepares its Composer dependencies, and runs the strict test suite. `make shell` opens a shell in the selected PHP container; the default PHP version is 8.3. You can set `PHP` to another supported version and `SYMFONY` to a Composer constraint. Each PHP version has its own Docker image and `vendor/` volume, so changing versions does not overwrite your host's dependencies. Composer may write a lock file in the project directory; it is ignored by Git.
+
+The test suite includes graph ordering and cycle cases, configuration and extension behavior, command behavior, and SQL dialect and literal checks. SQLite integration tests use an in-memory database. `make test` runs `composer test:strict`, which fails when any test is skipped.
+
+To remove the named dependency volumes for PHP 8.1–8.5, run `make clean`.
+
+## Install dependencies on your computer instead
+
+You can work without Docker if your computer has a supported PHP version, the required extensions (including `pdo_sqlite`), and Composer. Install dependencies and run tests with:
+
+```bash
+composer install
+composer test:strict
+```
+
+The Docker environment is still preferred because it gives contributors a consistent PHP and dependency setup.
+
+## Test other dependency versions
+
+The CI matrix covers PHP 8.1–8.5 with Symfony 6.4, 7.4, and 8.1 using the highest dependencies, plus PHP 8.1/Symfony 6.4 with the lowest dependencies. Unsupported combinations are excluded (Symfony 7.4 requires PHP 8.2 or later; Symfony 8.1 requires PHP 8.4 or later). The following Docker targets test the lowest and highest supported combinations, or the full local matrix:
+
+```bash
 make test-lowest
 make test-highest
 make test-all
 ```
 
-CI tests PHP 8.1–8.5 with Symfony 6.4, 7.4, and 8.1 using the highest dependencies, plus PHP 8.1/Symfony 6.4 with the lowest dependencies. Unsupported combinations are excluded (Symfony 7.4 requires PHP 8.2 or later; Symfony 8.1 requires PHP 8.4 or later). `make test-lowest` uses PHP 8.1 and Symfony 6.4 with the lowest supported dependencies, while `make test-highest` uses PHP 8.4 and Symfony 8.1 with the newest dependencies. Set `SYMFONY` to a Composer constraint for another Symfony line, such as `make test PHP=8.3 SYMFONY='7.4.*'`; omit it to use the newest dependencies allowed by `composer.json`. `make test-all` runs both ends of the matrix plus the default PHP version. Each PHP version has its own Docker image and `vendor/` volume, so changing versions does not overwrite the host's dependencies. Composer's lock file is still generated in the project directory and ignored by Git.
+Omit `SYMFONY` to use the newest dependencies allowed by `composer.json`.
 
 ### Testing the matrix locally with `act`
 
@@ -44,27 +61,58 @@ The repository's `.actrc` maps the `ubuntu-26.04` runner to an `act`-compatible 
 > --container-architecture linux/amd64
 > ```
 
-```bash
-make shell
-make help
-make clean
-```
-
-Use `make clean` to remove the named dependency volumes for PHP 8.1–8.5.
-
 ## Benchmarks
 
-The published [benchmarks](docs/benchmarks.md) come from the standalone suite in [`benchmark/`](benchmark/README.md). It seeds PostgreSQL, MySQL, MariaDB and SQLite with about 100k, 1M or 10M generated rows and measures dumps, autodiscovery, anonymization, CSV export, delete and import. It runs only by hand: never under `composer test` or in CI, and it is not shipped in the Composer package.
+The published [benchmark results](docs/benchmarks.md) come from a separate suite in [`benchmark/`](benchmark/README.md). It measures how long the bundle takes, how many queries it runs, and how much memory it uses on real databases. The suite runs only by hand: it is never part of `composer test` or CI, and it is not included in the Composer package.
+
+### How a benchmark run works
+
+A run uses three ideas:
+
+- **Engine**: the database being measured: `pgsql` (PostgreSQL), `mysql`, `mariadb`, or `sqlite`.
+- **Scale**: the size of the generated test database: `100k`, `1m`, or `10m` rows (approximately). The data is generated from a fixed starting value, so the same scale always contains the same rows on every engine.
+- **Scenario**: one measured task with fixed settings, such as "dump 1% of the customers with their orders as SQL". Each scenario runs once as a warm-up and then several more times; the report shows the middle (median) time. Each scenario runs in its own PHP process, so its memory use is measured on its own and a failure stops only that scenario.
+
+The current scenarios are:
+
+| Scenario | What it measures |
+|---|---|
+| `single_root` | One customer with its orders, order lines, and products, as SQL. |
+| `subset_1pct`, `subset_10pct` | 1% or 10% of customers with their orders, order lines, and linked unmapped rows, as SQL. |
+| `autodiscovery_d1`, `autodiscovery_d2`, `autodiscovery_d3` | Finding records that point to the selected records, searching 1, 2, or 3 levels deep. |
+| `anonymized` | `subset_1pct` with several anonymization rules. |
+| `csv`, `sql+csv` | `subset_1pct` written as CSV, or as SQL and CSV from one collection. |
+| `summary` | Collecting `subset_1pct` without writing files, like `--summary`. |
+| `delete_1pct`, `import_1pct` | Deleting the `subset_1pct` records, and importing them again. The rows are restored after each run. |
+
+### Run the benchmarks
+
+Everything runs in Docker through `make`:
 
 ```bash
-make bench-up                               # start the benchmark databases
-make bench-pgsql-1m                         # seed once if needed, then run every scenario
-make bench-pgsql-1m SCENARIO=subset_10pct   # rerun one scenario, e.g. to check an optimization
-make bench-report                           # render docs/benchmarks.md
-make bench-down                             # stop the databases (WIPE=1 deletes the data)
+make bench-up                               # start the PostgreSQL, MySQL and MariaDB containers
+make bench-pgsql-1m                         # create the 1m database on PostgreSQL if needed, then run every scenario
+make bench-pgsql-1m SCENARIO=subset_10pct   # run only one scenario again, e.g. to check an optimization
+make bench-report                           # write docs/benchmarks.md from the latest results
+make bench-down                             # stop the containers (WIPE=1 also deletes the generated data)
 ```
 
-Every engine and scale combination has its own target (`bench-<engine>-<scale>`, `bench-<engine>`, `bench-<scale>`, `bench-all`); see `make help`. Compare results only with runs from the same machine. Before a release, refresh the published numbers on a quiet Linux host with `make bench-all ITERATIONS=3`, then commit the new `benchmark/results/<run>/` directory and `docs/benchmarks.md`. See [`benchmark/README.md`](benchmark/README.md) for options, time and disk expectations, and how to add a scenario.
+Other `make` targets cover other combinations:
+
+- `bench-<engine>-<scale>` creates the database if needed and runs every scenario, for example `make bench-mariadb-100k`.
+- `bench-seed-<engine>-<scale>` only creates the data; `bench-run-<engine>-<scale>` only runs the scenarios.
+- `bench-<engine>` runs one engine at every scale, for example `make bench-sqlite`; `bench-<scale>` runs one scale on every engine, for example `make bench-100k`.
+- `bench-all` runs every combination one after another, then writes the report.
+
+Useful variables are `SCENARIO` (one or more comma-separated scenario names), `ITERATIONS` (measured runs per scenario, default 3), `MEMORY_LIMIT` (for example `512M`), and `FORCE=1` (create the data again). Run `make help` to list every target.
+
+Results are saved in `benchmark/results/<date>-<commit>/`. Compare results only with runs from the same machine. Before a release, refresh the published numbers on a quiet Linux host with `make bench-all ITERATIONS=3`, then commit the new results directory and `docs/benchmarks.md`.
+
+See [`benchmark/README.md`](benchmark/README.md) for every option, expected run time and disk space, how the data is generated, and how to add a scenario.
+
+### Profile a dump with the test data
+
+For a quick measurement without the benchmark databases, run `php tests/Benchmark/profile_dump.php 100 1` against the bundle's SQLite test data. The two numbers set the number of test rows and the SQL insert batch size; add `--cycle` to include records that refer to each other in a loop. This script is for development measurements only.
 
 ## Releases
 

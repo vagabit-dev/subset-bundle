@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-labelledby="title description">
+  <title id="title">How related records enter a subset</title>
+  <desc id="description">Order 42 is the seed. It points to a customer and, when many-to-many links are followed, products. Order lines and a payment point to the order; optional referencing rules or reverse discovery can include them.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5f8ff"/><stop offset="1" stop-color="#f1fbf8"/></linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#0ea5a4"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".08"/></filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#8ba1bd"/></marker>
+    <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.muted{fill:#71819a}</style>
+  </defs>
+  <rect width="1200" height="420" rx="22" fill="url(#canvas)"/>
+  <text x="36" y="42" font-size="11" font-weight="700" letter-spacing="1.5" fill="#3976c9">FOLLOW THE CONNECTIONS</text>
+  <text x="36" y="74" font-size="24" font-weight="750" fill="#142844">Start with an order. Follow each relationship in its direction.</text>
+  <g filter="url(#shadow)">
+    <rect x="55" y="155" width="275" height="90" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="55" y="280" width="275" height="90" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="450" y="190" width="280" height="100" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="865" y="155" width="280" height="90" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="865" y="280" width="280" height="90" rx="16" fill="#fff" stroke="#dce7f3"/>
+  </g>
+  <text x="55" y="132" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">RECORDS THAT POINT TO THE ORDER</text>
+  <text x="76" y="191" font-size="17" font-weight="700" fill="#172b4d">Order lines</text>
+  <text x="76" y="220" font-size="13" class="muted">OrderLine.order points to Order</text>
+  <text x="76" y="316" font-size="17" font-weight="700" fill="#172b4d">Payment</text>
+  <text x="76" y="345" font-size="13" class="muted">Payment.order points to Order</text>
+  <rect x="471" y="211" width="76" height="22" rx="11" fill="#eaf3ff"/>
+  <text x="509" y="226" text-anchor="middle" font-size="10" font-weight="700" fill="#2865a5">SEED</text>
+  <text x="471" y="260" font-size="19" font-weight="700" fill="#172b4d">Order #42</text>
+  <text x="471" y="279" font-size="12" class="muted">Selected directly</text>
+  <text x="865" y="132" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">RECORDS THE ORDER POINTS TO</text>
+  <text x="886" y="191" font-size="17" font-weight="700" fill="#172b4d">Customer</text>
+  <text x="886" y="220" font-size="13" class="muted">Order.customer points to Customer</text>
+  <text x="886" y="316" font-size="17" font-weight="700" fill="#172b4d">Products</text>
+  <text x="886" y="345" font-size="13" class="muted">Many-to-many links, when enabled</text>
+  <path d="M330 200C375 200 405 225 450 225" fill="none" stroke="#4385db" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M330 325C380 325 405 260 450 260" fill="none" stroke="#4385db" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M730 225C780 225 815 200 865 200" fill="none" stroke="#0ea5a4" stroke-width="3" marker-end="url(#arrow)"/>
+  <path d="M730 260C780 260 815 325 865 325" fill="none" stroke="#0ea5a4" stroke-width="3" marker-end="url(#arrow)"/>
+  <text x="600" y="399" text-anchor="middle" font-size="12" fill="#667991">Incoming records use referencing rules or autodiscovery; outgoing links follow dependencies.</text>
+</svg>

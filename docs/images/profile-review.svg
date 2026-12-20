@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" role="img" aria-labelledby="title description">
+  <title id="title">Review fields in an anonymization profile</title>
+  <desc id="description">A customer profile lists one anonymized field, one field allowed to remain, and one field awaiting review. A new field is detected and must be classified.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5f8ff"/><stop offset="1" stop-color="#f1fbf8"/></linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#0ea5a4"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".08"/></filter>
+    <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.muted{fill:#71819a}</style>
+  </defs>
+  <rect width="1200" height="380" rx="22" fill="url(#canvas)"/>
+  <text x="36" y="42" font-size="11" font-weight="700" letter-spacing="1.5" fill="#3976c9">REVIEW BEFORE EXPORT</text>
+  <text x="36" y="74" font-size="24" font-weight="750" fill="#142844">Every field gets a clear decision</text>
+  <g filter="url(#shadow)"><rect x="55" y="105" width="700" height="226" rx="16" fill="#fff" stroke="#dce7f3"/><rect x="790" y="105" width="355" height="226" rx="16" fill="#fff" stroke="#dce7f3"/></g>
+  <text x="83" y="139" font-size="12" font-weight="700" letter-spacing="1" fill="#71819a">CUSTOMER PROFILE</text>
+  <text x="83" y="176" font-size="14" font-weight="700" fill="#172b4d">Field</text>
+  <text x="390" y="176" font-size="14" font-weight="700" fill="#172b4d">Decision</text>
+  <line x1="82" y1="188" x2="725" y2="188" stroke="#e1e9f3"/>
+  <text x="83" y="218" font-size="15" class="mono" fill="#334966">email</text><rect x="385" y="197" width="137" height="27" rx="13" fill="#e7f7f3"/><text x="453" y="215" text-anchor="middle" font-size="12" font-weight="700" fill="#0b817e">HMAC RULE</text>
+  <text x="83" y="258" font-size="15" class="mono" fill="#334966">status</text><rect x="385" y="237" width="137" height="27" rx="13" fill="#eaf3ff"/><text x="453" y="255" text-anchor="middle" font-size="12" font-weight="700" fill="#2865a5">KEEP</text>
+  <text x="83" y="298" font-size="15" class="mono" fill="#334966">phone</text><rect x="385" y="277" width="137" height="27" rx="13" fill="#fff2d9"/><text x="453" y="295" text-anchor="middle" font-size="12" font-weight="700" fill="#a96b13">REVIEW</text>
+  <text x="817" y="145" font-size="12" font-weight="700" letter-spacing="1" fill="#3976c9">SCHEMA CHANGE</text>
+  <circle cx="835" cy="188" r="10" fill="#dbeafe"/><path d="M835 182v12M829 188h12" stroke="#2563eb" stroke-width="2"/>
+  <text x="858" y="193" font-size="15" font-weight="700" fill="#172b4d">new field: birthDate</text>
+  <text x="817" y="227" font-size="13" class="muted">The scan reports it for review.</text>
+  <text x="817" y="250" font-size="13" class="muted">Choose a rule or mark it keep.</text>
+  <path d="M817 278h298" stroke="#e1e9f3"/>
+  <text x="817" y="304" font-size="12" font-weight="700" fill="#0e8f91">STRICT EXPORTS STOP ON OPEN ISSUES</text>
+</svg>

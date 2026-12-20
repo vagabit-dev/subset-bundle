@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 350" role="img" aria-labelledby="title description">
+  <title id="title">Compare two dumps to find changes</title>
+  <desc id="description">The current record selection is compared with a saved manifest. New, changed, unchanged, and gone records are reported; new or changed records can be exported.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5f8ff"/><stop offset="1" stop-color="#f1fbf8"/></linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#0ea5a4"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".08"/></filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#8ba1bd"/></marker>
+    <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.muted{fill:#71819a}</style>
+  </defs>
+  <rect width="1200" height="350" rx="22" fill="url(#canvas)"/>
+  <text x="36" y="42" font-size="11" font-weight="700" letter-spacing="1.5" fill="#3976c9">ONLY WHAT CHANGED</text>
+  <text x="36" y="74" font-size="24" font-weight="750" fill="#142844">Compare today's selection with the saved manifest</text>
+  <g filter="url(#shadow)">
+    <rect x="55" y="115" width="220" height="145" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="390" y="115" width="250" height="145" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="755" y="115" width="390" height="145" rx="16" fill="#fff" stroke="#dce7f3"/>
+  </g>
+  <text x="82" y="151" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">PREVIOUS RUN</text>
+  <text x="82" y="184" font-size="18" font-weight="700" fill="#172b4d">Manifest</text>
+  <text x="82" y="213" font-size="13" class="muted">keys + fingerprints</text>
+  <text x="417" y="151" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">CURRENT RUN</text>
+  <text x="417" y="184" font-size="18" font-weight="700" fill="#172b4d">Collected records</text>
+  <text x="417" y="213" font-size="13" class="muted">hashes before anonymization</text>
+  <text x="782" y="151" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">RESULT</text>
+  <rect x="782" y="170" width="76" height="29" rx="14" fill="#e7f7f3"/><text x="820" y="189" text-anchor="middle" font-size="12" font-weight="700" fill="#0b817e">NEW</text>
+  <rect x="872" y="170" width="112" height="29" rx="14" fill="#fff2d9"/><text x="928" y="189" text-anchor="middle" font-size="12" font-weight="700" fill="#a96b13">MODIFIED</text>
+  <rect x="997" y="170" width="118" height="29" rx="14" fill="#eaf3ff"/><text x="1056" y="189" text-anchor="middle" font-size="12" font-weight="700" fill="#2865a5">UNCHANGED</text>
+  <text x="782" y="230" font-size="13" class="muted">Gone rows are reported, not deleted.</text>
+  <path d="M275 187H380" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M640 187H745" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="55" y="308" font-size="13" fill="#667991">Use `new` for new rows, `changes` for inserts and updates, or `report` to inspect without advancing the manifest.</text>
+</svg>

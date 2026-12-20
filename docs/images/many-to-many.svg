@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" role="img" aria-labelledby="title description">
+  <title id="title">The three follow_many_to_many modes</title>
+  <desc id="description">Articles and tags are linked through the article_tag join table. Article.tags is the owning side and Tag.articles is the inverse side. With both, starting from an article includes its tags and join rows, and starting from a tag includes its articles and join rows. With owning, only the article-to-tags direction is followed. With none, neither direction is followed.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5f8ff"/><stop offset="1" stop-color="#f1fbf8"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".08"/></filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#8ba1bd"/></marker>
+    <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.muted{fill:#71819a}.label{font-size:10px;font-weight:700;letter-spacing:1px;fill:#3976c9}.seed{fill:#eaf3ff;stroke:#b9d3f3}.in{fill:#effaf8;stroke:#9fdcd5}.out{fill:#f6f8fb;stroke:#c9d3df;stroke-dasharray:5 4}.go{fill:none;stroke:#0ea5a4;stroke-width:2.5}.stop{fill:none;stroke:#b4c1d1;stroke-width:2;stroke-dasharray:4 4}</style>
+  </defs>
+  <rect width="1200" height="600" rx="22" fill="url(#canvas)"/>
+  <text x="36" y="42" font-size="11" font-weight="700" letter-spacing="1.5" fill="#3976c9">MANY-TO-MANY LINKS</text>
+  <text x="36" y="74" font-size="24" font-weight="750" fill="#142844">Which side of a many-to-many link is followed?</text>
+
+  <g filter="url(#shadow)">
+    <rect x="290" y="100" width="170" height="44" rx="12" fill="#fff" stroke="#dce7f3"/>
+    <rect x="515" y="100" width="170" height="44" rx="12" fill="#fff" stroke="#dce7f3"/>
+    <rect x="740" y="100" width="170" height="44" rx="12" fill="#fff" stroke="#dce7f3"/>
+  </g>
+  <text x="375" y="128" text-anchor="middle" font-size="16" font-weight="700" fill="#172b4d">Article</text>
+  <text x="600" y="127" text-anchor="middle" font-size="14" class="mono" fill="#172b4d">article_tag</text>
+  <text x="825" y="128" text-anchor="middle" font-size="16" font-weight="700" fill="#172b4d">Tag</text>
+  <path d="M460 122H515" stroke="#8ba1bd" stroke-width="2"/>
+  <path d="M685 122H740" stroke="#8ba1bd" stroke-width="2"/>
+  <text x="290" y="166" font-size="12" class="muted"><tspan class="mono" fill="#172b4d">Article.tags</tspan>: owning side</text>
+  <text x="600" y="166" text-anchor="middle" font-size="12" class="muted">join table</text>
+  <text x="910" y="166" text-anchor="end" font-size="12" class="muted"><tspan class="mono" fill="#172b4d">Tag.articles</tspan>: inverse side</text>
+
+  <g filter="url(#shadow)">
+    <rect x="36" y="190" width="360" height="380" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="420" y="190" width="360" height="380" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="804" y="190" width="360" height="380" rx="16" fill="#fff" stroke="#dce7f3"/>
+  </g>
+
+  <!-- both -->
+  <text x="56" y="228" font-size="20" font-weight="700" class="mono" fill="#172b4d">both</text>
+  <rect x="122" y="212" width="70" height="20" rx="10" fill="#eaf3ff"/>
+  <text x="157" y="226" text-anchor="middle" font-size="10" font-weight="700" fill="#2865a5">DEFAULT</text>
+  <text x="56" y="252" font-size="13" class="muted">Follows the link from either side.</text>
+  <text x="56" y="290" class="label">START FROM AN ARTICLE</text>
+  <rect x="56" y="302" width="120" height="64" rx="12" class="seed"/>
+  <text x="116" y="339" text-anchor="middle" font-size="15" font-weight="700" fill="#172b4d">Article #1</text>
+  <path d="M176 334H210" class="go" marker-end="url(#arrow)"/>
+  <rect x="212" y="302" width="164" height="64" rx="12" class="in"/>
+  <text x="224" y="330" font-size="14" font-weight="700" fill="#0e6f70">Tags PHP, Symfony</text>
+  <text x="224" y="350" font-size="12" class="muted">+ article_tag rows</text>
+  <text x="56" y="404" class="label">START FROM A TAG</text>
+  <rect x="56" y="416" width="120" height="64" rx="12" class="seed"/>
+  <text x="116" y="453" text-anchor="middle" font-size="15" font-weight="700" fill="#172b4d">Tag PHP</text>
+  <path d="M176 448H210" class="go" marker-end="url(#arrow)"/>
+  <rect x="212" y="416" width="164" height="64" rx="12" class="in"/>
+  <text x="224" y="444" font-size="14" font-weight="700" fill="#0e6f70">Articles #1, #2</text>
+  <text x="224" y="464" font-size="12" class="muted">+ article_tag rows</text>
+  <text x="56" y="520" font-size="12" fill="#3c4f6b">The most complete result,</text>
+  <text x="56" y="538" font-size="12" fill="#3c4f6b">but it can grow quickly.</text>
+
+  <!-- owning -->
+  <text x="440" y="228" font-size="20" font-weight="700" class="mono" fill="#172b4d">owning</text>
+  <text x="440" y="252" font-size="13" class="muted">Follows only <tspan class="mono">Article.tags</tspan>.</text>
+  <text x="440" y="290" class="label">START FROM AN ARTICLE</text>
+  <rect x="440" y="302" width="120" height="64" rx="12" class="seed"/>
+  <text x="500" y="339" text-anchor="middle" font-size="15" font-weight="700" fill="#172b4d">Article #1</text>
+  <path d="M560 334H594" class="go" marker-end="url(#arrow)"/>
+  <rect x="596" y="302" width="164" height="64" rx="12" class="in"/>
+  <text x="608" y="330" font-size="14" font-weight="700" fill="#0e6f70">Tags PHP, Symfony</text>
+  <text x="608" y="350" font-size="12" class="muted">+ article_tag rows</text>
+  <text x="440" y="404" class="label">START FROM A TAG</text>
+  <rect x="440" y="416" width="120" height="64" rx="12" class="seed"/>
+  <text x="500" y="453" text-anchor="middle" font-size="15" font-weight="700" fill="#172b4d">Tag PHP</text>
+  <path d="M560 448H594" class="stop" marker-end="url(#arrow)"/>
+  <rect x="596" y="416" width="164" height="64" rx="12" class="out"/>
+  <text x="608" y="444" font-size="14" font-weight="700" fill="#8a99ad">Not followed</text>
+  <text x="608" y="464" font-size="12" class="muted">Articles stay out</text>
+  <text x="440" y="520" font-size="12" fill="#3c4f6b">A good starting point when a link</text>
+  <text x="440" y="538" font-size="12" fill="#3c4f6b">could bring in many records.</text>
+
+  <!-- none -->
+  <text x="824" y="228" font-size="20" font-weight="700" class="mono" fill="#172b4d">none</text>
+  <text x="824" y="252" font-size="13" class="muted">Skips many-to-many links.</text>
+  <text x="824" y="290" class="label">START FROM AN ARTICLE</text>
+  <rect x="824" y="302" width="120" height="64" rx="12" class="seed"/>
+  <text x="884" y="339" text-anchor="middle" font-size="15" font-weight="700" fill="#172b4d">Article #1</text>
+  <path d="M944 334H978" class="stop" marker-end="url(#arrow)"/>
+  <rect x="980" y="302" width="164" height="64" rx="12" class="out"/>
+  <text x="992" y="330" font-size="14" font-weight="700" fill="#8a99ad">Not followed</text>
+  <text x="992" y="350" font-size="12" class="muted">Tags stay out</text>
+  <text x="824" y="404" class="label">START FROM A TAG</text>
+  <rect x="824" y="416" width="120" height="64" rx="12" class="seed"/>
+  <text x="884" y="453" text-anchor="middle" font-size="15" font-weight="700" fill="#172b4d">Tag PHP</text>
+  <path d="M944 448H978" class="stop" marker-end="url(#arrow)"/>
+  <rect x="980" y="416" width="164" height="64" rx="12" class="out"/>
+  <text x="992" y="444" font-size="14" font-weight="700" fill="#8a99ad">Not followed</text>
+  <text x="992" y="464" font-size="12" class="muted">Articles stay out</text>
+  <text x="824" y="520" font-size="12" fill="#3c4f6b">Only the selected records and their</text>
+  <text x="824" y="538" font-size="12" fill="#3c4f6b">other relationships are exported.</text>
+</svg>
