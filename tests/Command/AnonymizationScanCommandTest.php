@@ -120,7 +120,9 @@ final class AnonymizationScanCommandTest extends TestCase
         $tester = new CommandTester($command);
 
         self::assertSame(0, $tester->execute(['dumps' => ['country'], '--write' => true, '--target' => 'dir']));
-        self::assertStringContainsString('Set vagabit_subset.config_dir to this directory to load them.', $tester->getDisplay());
+        // SymfonyStyle wraps notes at the terminal width, so the line breaks depend on the temp path length.
+        $display = preg_replace('/ {2,}/', ' ', (string) preg_replace('/\s*\n\s*(?:!\s+)?/', ' ', $tester->getDisplay()));
+        self::assertStringContainsString('Set vagabit_subset.config_dir to this directory to load them.', (string) $display);
     }
 
     public function testMergeOptionAppliesReviewedPendingEntityFile(): void
