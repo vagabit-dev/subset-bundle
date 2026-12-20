@@ -12,8 +12,8 @@ namespace Vagabit\SubsetBundle\Benchmark\Seed;
  */
 final class Scale
 {
-    public const TARGET_ROWS = ['100k' => 100_000, '1m' => 1_000_000, '10m' => 10_000_000];
-    public const PRODUCTS = ['100k' => 1_000, '1m' => 10_000, '10m' => 50_000];
+    public const TARGET_ROWS = ['100k' => 100_000, '300k' => 300_000, '1m' => 1_000_000, '3m' => 3_000_000, '10m' => 10_000_000];
+    public const PRODUCTS = ['100k' => 1_000, '300k' => 3_000, '1m' => 10_000, '3m' => 25_000, '10m' => 50_000];
     public const COUNTRIES = 250;
     public const TAGS = 500;
     /** 1 customer + 1 address + 2 tags + ~5 orders + ~20 order lines + 3 audit log rows. */

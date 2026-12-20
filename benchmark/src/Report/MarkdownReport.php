@@ -17,7 +17,7 @@ use Vagabit\SubsetBundle\Benchmark\Seed\Scale;
 final class MarkdownReport
 {
     private const ENGINE_NAMES = ['pgsql' => 'PostgreSQL', 'mysql' => 'MySQL', 'mariadb' => 'MariaDB', 'sqlite' => 'SQLite'];
-    private const SCALING_SCENARIOS = ['single_root', 'subset_1pct', 'subset_10pct', 'delete_1pct', 'import_1pct'];
+    private const SCALING_SCENARIOS = ['single_root', 'subset_fixed', 'subset_1pct', 'subset_10pct', 'delete_1pct', 'import_1pct'];
     private const ESTIMATE_SCENARIOS = ['subset_1pct', 'subset_10pct', 'delete_1pct', 'import_1pct'];
 
     /** @var array<string, array<string, array<string, mixed>>> scale => engine => document */
@@ -186,7 +186,7 @@ final class MarkdownReport
             return "## Scaling\n\nOnly one scale was measured; run more scales (for example `make bench-all`) to compare.";
         }
 
-        $lines = ['## Scaling', '', 'Median wall time of the same scenario as the database grows. Subset sizes grow with the scale too (1% of 100k is fewer customers than 1% of 10M); `single_root` shows the cost of one fixed-size graph in a growing database.'];
+        $lines = ['## Scaling', '', 'Median wall time of the same scenario as the database grows. Percentage-based subset sizes grow with the scale (1% of 100k is fewer customers than 1% of 10M); `single_root` and `subset_fixed` keep the selected customer count fixed to show the cost of a similarly sized graph in a growing database.'];
         $engines = $this->engines();
         foreach (self::SCALING_SCENARIOS as $scenario) {
             $lines[] = '';

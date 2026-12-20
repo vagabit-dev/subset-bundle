@@ -1,0 +1,1541 @@
+{
+    "format_version": 1,
+    "env": {
+        "engine": "sqlite",
+        "engine_version": "3.54.1",
+        "scale": "3m",
+        "seed": 20261220,
+        "schema_version": 1,
+        "total_rows": 2999808,
+        "php": "8.3.38",
+        "opcache": false,
+        "xdebug": false,
+        "os": "Linux 7.2.12-orbstack-00394-gbecdd6130068 aarch64",
+        "host_os": "Darwin 27.3.0 arm64",
+        "host_cpu": "Apple M2 Max",
+        "cpu": "aarch64",
+        "cpu_cores": 12,
+        "ram_bytes": 16818667520,
+        "docker": true,
+        "bundle": "dev-main",
+        "git_sha": null,
+        "doctrine_orm": "3.8.0",
+        "doctrine_dbal": "4.6.0",
+        "started_at": "2026-12-20T15:56:08Z"
+    },
+    "settings": {
+        "iterations": 3,
+        "warmup_iterations": 1,
+        "insert_batch_size": 100,
+        "timeout_s": 7200,
+        "memory_limit": "-1"
+    },
+    "results": [
+        {
+            "scenario": "single_root",
+            "description": "One customer (a referral cycle member) with its orders, lines, products and owning references, as SQL.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 2.64,
+                "min": 2.58,
+                "max": 2.69,
+                "samples": [
+                    2.69,
+                    2.58,
+                    2.64
+                ]
+            },
+            "queries": 38,
+            "records": 27,
+            "statements": 0,
+            "output_bytes": 4912,
+            "peak_memory_bytes": 11118528,
+            "records_per_sec": 10226,
+            "queries_per_record": 1.4074,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.08,
+                    "queries": 1,
+                    "memory_bytes": 9512
+                },
+                "collect.proxies": {
+                    "calls": 8,
+                    "rows": 0,
+                    "time_ms": 0.33,
+                    "queries": 6,
+                    "memory_bytes": 19240
+                },
+                "collect.collections": {
+                    "calls": 8,
+                    "rows": 0,
+                    "time_ms": 0.2,
+                    "queries": 2,
+                    "memory_bytes": 8488
+                },
+                "collect.association_expansion": {
+                    "calls": 8,
+                    "rows": 0,
+                    "time_ms": 0.05,
+                    "queries": 0,
+                    "memory_bytes": 20240
+                },
+                "collect.rows": {
+                    "calls": 7,
+                    "rows": 17,
+                    "time_ms": 0.46,
+                    "queries": 11,
+                    "memory_bytes": 75016
+                },
+                "collect.links": {
+                    "calls": 10,
+                    "rows": 0,
+                    "time_ms": 0.09,
+                    "queries": 2,
+                    "memory_bytes": 9608
+                },
+                "collect.join_rows": {
+                    "calls": 2,
+                    "rows": 4,
+                    "time_ms": 0.07,
+                    "queries": 2,
+                    "memory_bytes": 5224
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 0.1,
+                    "queries": 1,
+                    "memory_bytes": 14616
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 21,
+                    "time_ms": 1.31,
+                    "queries": 23,
+                    "memory_bytes": 136304
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 21,
+                    "time_ms": 1.5,
+                    "queries": 24,
+                    "memory_bytes": 38808
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.06,
+                    "queries": 0,
+                    "memory_bytes": 7120
+                },
+                "collect.tables": {
+                    "calls": 1,
+                    "rows": 6,
+                    "time_ms": 0.93,
+                    "queries": 14,
+                    "memory_bytes": 5104
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 27,
+                    "time_ms": 0.18,
+                    "queries": 0,
+                    "memory_bytes": 6200
+                }
+            },
+            "elapsed_s": 0.1
+        },
+        {
+            "scenario": "subset_1pct",
+            "description": "First 1% of customers with their orders and lines (discovered backwards) and linked audit_log rows, as SQL.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 1685.95,
+                "min": 1603.04,
+                "max": 1768.26,
+                "samples": [
+                    1685.95,
+                    1603.04,
+                    1768.26
+                ]
+            },
+            "queries": 211,
+            "records": 44258,
+            "statements": 0,
+            "output_bytes": 10883741,
+            "peak_memory_bytes": 269165880,
+            "records_per_sec": 26251,
+            "queries_per_record": 0.0048,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 9.13,
+                    "queries": 1,
+                    "memory_bytes": 4033808
+                },
+                "collect.proxies": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 167.52,
+                    "queries": 47,
+                    "memory_bytes": 24428672
+                },
+                "collect.collections": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 35.89,
+                    "queries": 10,
+                    "memory_bytes": 698664
+                },
+                "collect.association_expansion": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 58.96,
+                    "queries": 0,
+                    "memory_bytes": 21766776
+                },
+                "collect.rows": {
+                    "calls": 33,
+                    "rows": 39613,
+                    "time_ms": 486.73,
+                    "queries": 116,
+                    "memory_bytes": 86081664
+                },
+                "collect.links": {
+                    "calls": 45,
+                    "rows": 0,
+                    "time_ms": 71.15,
+                    "queries": 10,
+                    "memory_bytes": 706640
+                },
+                "collect.join_rows": {
+                    "calls": 10,
+                    "rows": 1858,
+                    "time_ms": 14.14,
+                    "queries": 10,
+                    "memory_bytes": 1807416
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 230.81,
+                    "queries": 10,
+                    "memory_bytes": 63974576
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1108.15,
+                    "queries": 195,
+                    "memory_bytes": 200060192
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1353.85,
+                    "queries": 196,
+                    "memory_bytes": 82193672
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 2.37,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 217.88,
+                    "queries": 0,
+                    "memory_bytes": 7019184
+                },
+                "collect.tables": {
+                    "calls": 1,
+                    "rows": 2787,
+                    "time_ms": 79.3,
+                    "queries": 15,
+                    "memory_bytes": 2631264
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 44258,
+                    "time_ms": 233.84,
+                    "queries": 0,
+                    "memory_bytes": 1683280
+                }
+            },
+            "elapsed_s": 7.1
+        },
+        {
+            "scenario": "subset_10pct",
+            "description": "Same as subset_1pct with 10% of customers.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 15669.23,
+                "min": 15108.83,
+                "max": 17373.85,
+                "samples": [
+                    15108.83,
+                    15669.23,
+                    17373.85
+                ]
+            },
+            "queries": 1213,
+            "records": 322104,
+            "statements": 0,
+            "output_bytes": 32139820,
+            "peak_memory_bytes": 1702905696,
+            "records_per_sec": 20556,
+            "queries_per_record": 0.0038,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 97.46,
+                    "queries": 1,
+                    "memory_bytes": 42314392
+                },
+                "collect.proxies": {
+                    "calls": 295,
+                    "rows": 0,
+                    "time_ms": 420.28,
+                    "queries": 156,
+                    "memory_bytes": 49088088
+                },
+                "collect.collections": {
+                    "calls": 295,
+                    "rows": 0,
+                    "time_ms": 280.43,
+                    "queries": 93,
+                    "memory_bytes": 2873408
+                },
+                "collect.association_expansion": {
+                    "calls": 295,
+                    "rows": 0,
+                    "time_ms": 478,
+                    "queries": 0,
+                    "memory_bytes": 162258304
+                },
+                "collect.rows": {
+                    "calls": 202,
+                    "rows": 275634,
+                    "time_ms": 4223.66,
+                    "queries": 726,
+                    "memory_bytes": 549678576
+                },
+                "collect.links": {
+                    "calls": 297,
+                    "rows": 0,
+                    "time_ms": 799.59,
+                    "queries": 93,
+                    "memory_bytes": 7649656
+                },
+                "collect.join_rows": {
+                    "calls": 93,
+                    "rows": 18588,
+                    "time_ms": 165.93,
+                    "queries": 93,
+                    "memory_bytes": 16129344
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 2060.58,
+                    "queries": 93,
+                    "memory_bytes": 383077712
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 294222,
+                    "time_ms": 8875.38,
+                    "queries": 1180,
+                    "memory_bytes": 1220454000
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 294222,
+                    "time_ms": 11794.53,
+                    "queries": 1181,
+                    "memory_bytes": 395538680
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 26.21,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 2586.42,
+                    "queries": 0,
+                    "memory_bytes": 66669568
+                },
+                "collect.tables": {
+                    "calls": 1,
+                    "rows": 27882,
+                    "time_ms": 698.95,
+                    "queries": 32,
+                    "memory_bytes": 28443880
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 322104,
+                    "time_ms": 2967.14,
+                    "queries": 0,
+                    "memory_bytes": 14700128
+                }
+            },
+            "elapsed_s": 68.4
+        },
+        {
+            "scenario": "subset_fixed",
+            "description": "First 200 customers with their orders and lines (discovered backwards) and linked audit_log rows, as SQL.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 350.23,
+                "min": 314.03,
+                "max": 402.79,
+                "samples": [
+                    314.03,
+                    350.23,
+                    402.79
+                ]
+            },
+            "queries": 61,
+            "records": 10505,
+            "statements": 0,
+            "output_bytes": 2936965,
+            "peak_memory_bytes": 74120120,
+            "records_per_sec": 29995,
+            "queries_per_record": 0.0058,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 2.08,
+                    "queries": 1,
+                    "memory_bytes": 893112
+                },
+                "collect.proxies": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 50.04,
+                    "queries": 12,
+                    "memory_bytes": 6902208
+                },
+                "collect.collections": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 8.26,
+                    "queries": 2,
+                    "memory_bytes": 379160
+                },
+                "collect.association_expansion": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 12.32,
+                    "queries": 0,
+                    "memory_bytes": 5013504
+                },
+                "collect.rows": {
+                    "calls": 9,
+                    "rows": 9505,
+                    "time_ms": 113.52,
+                    "queries": 27,
+                    "memory_bytes": 21289800
+                },
+                "collect.links": {
+                    "calls": 13,
+                    "rows": 0,
+                    "time_ms": 12.5,
+                    "queries": 2,
+                    "memory_bytes": 311816
+                },
+                "collect.join_rows": {
+                    "calls": 2,
+                    "rows": 400,
+                    "time_ms": 3.47,
+                    "queries": 2,
+                    "memory_bytes": 451016
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 42.44,
+                    "queries": 2,
+                    "memory_bytes": 15379616
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 9905,
+                    "time_ms": 250.92,
+                    "queries": 46,
+                    "memory_bytes": 49514672
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 9905,
+                    "time_ms": 283.17,
+                    "queries": 47,
+                    "memory_bytes": 21271488
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.54,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 25.75,
+                    "queries": 0,
+                    "memory_bytes": 1521472
+                },
+                "collect.tables": {
+                    "calls": 1,
+                    "rows": 600,
+                    "time_ms": 16.82,
+                    "queries": 14,
+                    "memory_bytes": 527400
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 10505,
+                    "time_ms": 46.58,
+                    "queries": 0,
+                    "memory_bytes": 402968
+                }
+            },
+            "elapsed_s": 1.6
+        },
+        {
+            "scenario": "autodiscovery_d1",
+            "description": "Products 1–10 with every order line referencing them (autodiscovery depth 1) and their owning graph, as SQL.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 201.87,
+                "min": 180.11,
+                "max": 208.95,
+                "samples": [
+                    208.95,
+                    180.11,
+                    201.87
+                ]
+            },
+            "queries": 64,
+            "records": 6513,
+            "statements": 0,
+            "output_bytes": 319195,
+            "peak_memory_bytes": 43869680,
+            "records_per_sec": 32264,
+            "queries_per_record": 0.0098,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.25,
+                    "queries": 1,
+                    "memory_bytes": 29120
+                },
+                "collect.proxies": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 43.75,
+                    "queries": 19,
+                    "memory_bytes": 8206728
+                },
+                "collect.collections": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 23.4,
+                    "queries": 7,
+                    "memory_bytes": 721328
+                },
+                "collect.association_expansion": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 11.99,
+                    "queries": 0,
+                    "memory_bytes": 4756312
+                },
+                "collect.rows": {
+                    "calls": 10,
+                    "rows": 4379,
+                    "time_ms": 40.72,
+                    "queries": 26,
+                    "memory_bytes": 8448520
+                },
+                "collect.links": {
+                    "calls": 13,
+                    "rows": 0,
+                    "time_ms": 26,
+                    "queries": 10,
+                    "memory_bytes": 2599544
+                },
+                "collect.reverse_discovery": {
+                    "calls": 9,
+                    "rows": 0,
+                    "time_ms": 0.01,
+                    "queries": 0,
+                    "memory_bytes": 3384
+                },
+                "collect.join_rows": {
+                    "calls": 6,
+                    "rows": 2134,
+                    "time_ms": 21.67,
+                    "queries": 10,
+                    "memory_bytes": 2099416
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 6513,
+                    "time_ms": 156,
+                    "queries": 63,
+                    "memory_bytes": 26587800
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 6513,
+                    "time_ms": 187.59,
+                    "queries": 64,
+                    "memory_bytes": 11451984
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.14,
+                    "queries": 0,
+                    "memory_bytes": 2696
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 29.48,
+                    "queries": 0,
+                    "memory_bytes": 1540144
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 6513,
+                    "time_ms": 11.49,
+                    "queries": 0,
+                    "memory_bytes": 752
+                }
+            },
+            "elapsed_s": 0.9
+        },
+        {
+            "scenario": "autodiscovery_d2",
+            "description": "Country 1 with its addresses and the customers living there (autodiscovery depth 2), as SQL.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 59.8,
+                "min": 58.79,
+                "max": 60.26,
+                "samples": [
+                    60.26,
+                    58.79,
+                    59.8
+                ]
+            },
+            "queries": 54,
+            "records": 2444,
+            "statements": 0,
+            "output_bytes": 105986,
+            "peak_memory_bytes": 21249104,
+            "records_per_sec": 40870,
+            "queries_per_record": 0.0221,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.11,
+                    "queries": 1,
+                    "memory_bytes": 4168
+                },
+                "collect.proxies": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 5.27,
+                    "queries": 15,
+                    "memory_bytes": 825776
+                },
+                "collect.collections": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 10.03,
+                    "queries": 6,
+                    "memory_bytes": 637720
+                },
+                "collect.association_expansion": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 2.76,
+                    "queries": 0,
+                    "memory_bytes": 1301768
+                },
+                "collect.rows": {
+                    "calls": 10,
+                    "rows": 1490,
+                    "time_ms": 13.45,
+                    "queries": 23,
+                    "memory_bytes": 2906168
+                },
+                "collect.links": {
+                    "calls": 13,
+                    "rows": 0,
+                    "time_ms": 8.77,
+                    "queries": 7,
+                    "memory_bytes": 1159928
+                },
+                "collect.reverse_discovery": {
+                    "calls": 9,
+                    "rows": 0,
+                    "time_ms": 6.15,
+                    "queries": 1,
+                    "memory_bytes": 1180672
+                },
+                "collect.join_rows": {
+                    "calls": 6,
+                    "rows": 954,
+                    "time_ms": 7.98,
+                    "queries": 7,
+                    "memory_bytes": 953792
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 2444,
+                    "time_ms": 49.86,
+                    "queries": 53,
+                    "memory_bytes": 8419152
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 2444,
+                    "time_ms": 56.44,
+                    "queries": 54,
+                    "memory_bytes": 2860776
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.07,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 6.04,
+                    "queries": 0,
+                    "memory_bytes": 512864
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 2444,
+                    "time_ms": 2.77,
+                    "queries": 0,
+                    "memory_bytes": 752
+                }
+            },
+            "elapsed_s": 0.3
+        },
+        {
+            "scenario": "autodiscovery_d3",
+            "description": "Country 1 as autodiscovery_d2, plus those customers' orders and referred customers (depth 3), as SQL.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 119.65,
+                "min": 115.79,
+                "max": 129.72,
+                "samples": [
+                    119.65,
+                    115.79,
+                    129.72
+                ]
+            },
+            "queries": 59,
+            "records": 4585,
+            "statements": 0,
+            "output_bytes": 259068,
+            "peak_memory_bytes": 33261864,
+            "records_per_sec": 38319,
+            "queries_per_record": 0.0129,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.12,
+                    "queries": 1,
+                    "memory_bytes": 4168
+                },
+                "collect.proxies": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 7.06,
+                    "queries": 15,
+                    "memory_bytes": 934192
+                },
+                "collect.collections": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 12.75,
+                    "queries": 6,
+                    "memory_bytes": 674800
+                },
+                "collect.association_expansion": {
+                    "calls": 11,
+                    "rows": 0,
+                    "time_ms": 4.2,
+                    "queries": 0,
+                    "memory_bytes": 1982880
+                },
+                "collect.rows": {
+                    "calls": 10,
+                    "rows": 3479,
+                    "time_ms": 30.68,
+                    "queries": 26,
+                    "memory_bytes": 6756344
+                },
+                "collect.links": {
+                    "calls": 13,
+                    "rows": 0,
+                    "time_ms": 13.12,
+                    "queries": 7,
+                    "memory_bytes": 1733048
+                },
+                "collect.reverse_discovery": {
+                    "calls": 9,
+                    "rows": 0,
+                    "time_ms": 26.58,
+                    "queries": 3,
+                    "memory_bytes": 5670176
+                },
+                "collect.join_rows": {
+                    "calls": 6,
+                    "rows": 1106,
+                    "time_ms": 10.23,
+                    "queries": 7,
+                    "memory_bytes": 1243648
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 4585,
+                    "time_ms": 97.83,
+                    "queries": 58,
+                    "memory_bytes": 17665288
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 4585,
+                    "time_ms": 110.71,
+                    "queries": 59,
+                    "memory_bytes": 6081992
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 0.19,
+                    "queries": 0,
+                    "memory_bytes": 4640
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 11.92,
+                    "queries": 0,
+                    "memory_bytes": 1029192
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 4585,
+                    "time_ms": 7.34,
+                    "queries": 0,
+                    "memory_bytes": 752
+                }
+            },
+            "elapsed_s": 0.6
+        },
+        {
+            "scenario": "anonymized",
+            "description": "subset_1pct with HMAC, fixed, template, null and field-path anonymization rules, as SQL.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 1858.58,
+                "min": 1839.97,
+                "max": 1934.53,
+                "samples": [
+                    1839.97,
+                    1858.58,
+                    1934.53
+                ]
+            },
+            "queries": 1365,
+            "records": 44258,
+            "statements": 0,
+            "output_bytes": 10869493,
+            "peak_memory_bytes": 269976600,
+            "records_per_sec": 23813,
+            "queries_per_record": 0.0308,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 10.12,
+                    "queries": 1,
+                    "memory_bytes": 4033808
+                },
+                "collect.proxies": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 166.93,
+                    "queries": 27,
+                    "memory_bytes": 23136248
+                },
+                "collect.collections": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 37.97,
+                    "queries": 10,
+                    "memory_bytes": 698664
+                },
+                "collect.association_expansion": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 56.12,
+                    "queries": 0,
+                    "memory_bytes": 21766776
+                },
+                "collect.rows": {
+                    "calls": 33,
+                    "rows": 39613,
+                    "time_ms": 589.14,
+                    "queries": 1290,
+                    "memory_bytes": 88477496
+                },
+                "collect.links": {
+                    "calls": 45,
+                    "rows": 0,
+                    "time_ms": 84.71,
+                    "queries": 10,
+                    "memory_bytes": 706640
+                },
+                "collect.join_rows": {
+                    "calls": 10,
+                    "rows": 1858,
+                    "time_ms": 21.96,
+                    "queries": 10,
+                    "memory_bytes": 1807416
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 205.01,
+                    "queries": 10,
+                    "memory_bytes": 63658232
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1199.97,
+                    "queries": 1349,
+                    "memory_bytes": 200847256
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1480.82,
+                    "queries": 1350,
+                    "memory_bytes": 82175336
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 2.52,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 236.79,
+                    "queries": 0,
+                    "memory_bytes": 7019184
+                },
+                "collect.tables": {
+                    "calls": 1,
+                    "rows": 2787,
+                    "time_ms": 101.08,
+                    "queries": 15,
+                    "memory_bytes": 2631264
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 44258,
+                    "time_ms": 257.68,
+                    "queries": 0,
+                    "memory_bytes": 1683280
+                }
+            },
+            "elapsed_s": 7.7
+        },
+        {
+            "scenario": "csv",
+            "description": "subset_1pct exported as CSV (one file per table).",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 1867.51,
+                "min": 1758.13,
+                "max": 2025.04,
+                "samples": [
+                    2025.04,
+                    1758.13,
+                    1867.51
+                ]
+            },
+            "queries": 211,
+            "records": 44258,
+            "statements": 0,
+            "output_bytes": 10441666,
+            "peak_memory_bytes": 271789736,
+            "records_per_sec": 23699,
+            "queries_per_record": 0.0048,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 10.36,
+                    "queries": 1,
+                    "memory_bytes": 4033808
+                },
+                "collect.proxies": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 166.21,
+                    "queries": 47,
+                    "memory_bytes": 24428672
+                },
+                "collect.collections": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 36.98,
+                    "queries": 10,
+                    "memory_bytes": 698664
+                },
+                "collect.association_expansion": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 70.3,
+                    "queries": 0,
+                    "memory_bytes": 21766776
+                },
+                "collect.rows": {
+                    "calls": 33,
+                    "rows": 39613,
+                    "time_ms": 534.28,
+                    "queries": 116,
+                    "memory_bytes": 86398008
+                },
+                "collect.links": {
+                    "calls": 45,
+                    "rows": 0,
+                    "time_ms": 91.73,
+                    "queries": 10,
+                    "memory_bytes": 706640
+                },
+                "collect.join_rows": {
+                    "calls": 10,
+                    "rows": 1858,
+                    "time_ms": 16.43,
+                    "queries": 10,
+                    "memory_bytes": 1807416
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 214.48,
+                    "queries": 10,
+                    "memory_bytes": 63658232
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1178.74,
+                    "queries": 195,
+                    "memory_bytes": 200060192
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1436.65,
+                    "queries": 196,
+                    "memory_bytes": 82193672
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 3.06,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 214.12,
+                    "queries": 0,
+                    "memory_bytes": 7019184
+                },
+                "collect.tables": {
+                    "calls": 1,
+                    "rows": 2787,
+                    "time_ms": 70.39,
+                    "queries": 15,
+                    "memory_bytes": 2631264
+                },
+                "export.csv": {
+                    "calls": 1,
+                    "rows": 44258,
+                    "time_ms": 337,
+                    "queries": 0,
+                    "memory_bytes": 1683280
+                }
+            },
+            "elapsed_s": 7.8
+        },
+        {
+            "scenario": "sql+csv",
+            "description": "subset_1pct exported as SQL and CSV from one collected graph.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 1896.41,
+                "min": 1881.78,
+                "max": 2073.78,
+                "samples": [
+                    1881.78,
+                    1896.41,
+                    2073.78
+                ]
+            },
+            "queries": 211,
+            "records": 44258,
+            "statements": 0,
+            "output_bytes": 21325403,
+            "peak_memory_bytes": 269171944,
+            "records_per_sec": 23338,
+            "queries_per_record": 0.0048,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 10.86,
+                    "queries": 1,
+                    "memory_bytes": 4033808
+                },
+                "collect.proxies": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 170.52,
+                    "queries": 47,
+                    "memory_bytes": 24428672
+                },
+                "collect.collections": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 38.47,
+                    "queries": 10,
+                    "memory_bytes": 698664
+                },
+                "collect.association_expansion": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 65.63,
+                    "queries": 0,
+                    "memory_bytes": 21766776
+                },
+                "collect.rows": {
+                    "calls": 33,
+                    "rows": 39613,
+                    "time_ms": 565.08,
+                    "queries": 116,
+                    "memory_bytes": 86398008
+                },
+                "collect.links": {
+                    "calls": 45,
+                    "rows": 0,
+                    "time_ms": 74.29,
+                    "queries": 10,
+                    "memory_bytes": 706640
+                },
+                "collect.join_rows": {
+                    "calls": 10,
+                    "rows": 1858,
+                    "time_ms": 16.9,
+                    "queries": 10,
+                    "memory_bytes": 1807416
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 194.84,
+                    "queries": 10,
+                    "memory_bytes": 63658232
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1166.03,
+                    "queries": 195,
+                    "memory_bytes": 200060192
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1417.39,
+                    "queries": 196,
+                    "memory_bytes": 82193672
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 2.9,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 208.88,
+                    "queries": 0,
+                    "memory_bytes": 7019184
+                },
+                "collect.tables": {
+                    "calls": 1,
+                    "rows": 2787,
+                    "time_ms": 75.39,
+                    "queries": 15,
+                    "memory_bytes": 2631264
+                },
+                "export.sql": {
+                    "calls": 1,
+                    "rows": 44258,
+                    "time_ms": 234.74,
+                    "queries": 0,
+                    "memory_bytes": 1683280
+                },
+                "export.csv": {
+                    "calls": 1,
+                    "rows": 44258,
+                    "time_ms": 150.3,
+                    "queries": 0,
+                    "memory_bytes": 752
+                }
+            },
+            "elapsed_s": 8
+        },
+        {
+            "scenario": "summary",
+            "description": "subset_1pct entity graph collected only (like --summary, without unmapped audit_log rows), no files written.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 1551.29,
+                "min": 1516.54,
+                "max": 1701.53,
+                "samples": [
+                    1516.54,
+                    1551.29,
+                    1701.53
+                ]
+            },
+            "queries": 196,
+            "records": 41471,
+            "statements": 0,
+            "output_bytes": 0,
+            "peak_memory_bytes": 265790968,
+            "records_per_sec": 26733,
+            "queries_per_record": 0.0047,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 10.68,
+                    "queries": 1,
+                    "memory_bytes": 4033808
+                },
+                "collect.proxies": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 172.58,
+                    "queries": 47,
+                    "memory_bytes": 24428672
+                },
+                "collect.collections": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 38.84,
+                    "queries": 10,
+                    "memory_bytes": 698664
+                },
+                "collect.association_expansion": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 70.51,
+                    "queries": 0,
+                    "memory_bytes": 23212688
+                },
+                "collect.rows": {
+                    "calls": 33,
+                    "rows": 39613,
+                    "time_ms": 566.63,
+                    "queries": 116,
+                    "memory_bytes": 83324120
+                },
+                "collect.links": {
+                    "calls": 45,
+                    "rows": 0,
+                    "time_ms": 80.42,
+                    "queries": 10,
+                    "memory_bytes": 706640
+                },
+                "collect.join_rows": {
+                    "calls": 10,
+                    "rows": 1858,
+                    "time_ms": 17.15,
+                    "queries": 10,
+                    "memory_bytes": 1807416
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 209.03,
+                    "queries": 10,
+                    "memory_bytes": 64641272
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1197.64,
+                    "queries": 195,
+                    "memory_bytes": 199607824
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1551.24,
+                    "queries": 196,
+                    "memory_bytes": 39363896
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 11.65,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 283.98,
+                    "queries": 0,
+                    "memory_bytes": 7019184
+                }
+            },
+            "elapsed_s": 6.5
+        },
+        {
+            "scenario": "delete_1pct",
+            "description": "Deletes the subset_1pct records (foreign-key checks disabled); restored from its dump afterwards.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 2547.63,
+                "min": 2413.44,
+                "max": 2573.59,
+                "samples": [
+                    2413.44,
+                    2547.63,
+                    2573.59
+                ]
+            },
+            "queries": 282,
+            "records": 44258,
+            "statements": 44258,
+            "output_bytes": 0,
+            "peak_memory_bytes": 271789152,
+            "records_per_sec": 17372,
+            "queries_per_record": 0.0064,
+            "consistent": true,
+            "phases": {
+                "collect.seed_selection": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 11.16,
+                    "queries": 1,
+                    "memory_bytes": 4033808
+                },
+                "collect.proxies": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 176.68,
+                    "queries": 47,
+                    "memory_bytes": 24428672
+                },
+                "collect.collections": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 41.66,
+                    "queries": 10,
+                    "memory_bytes": 698664
+                },
+                "collect.association_expansion": {
+                    "calls": 43,
+                    "rows": 0,
+                    "time_ms": 69.35,
+                    "queries": 0,
+                    "memory_bytes": 23212688
+                },
+                "collect.rows": {
+                    "calls": 33,
+                    "rows": 39613,
+                    "time_ms": 645.43,
+                    "queries": 116,
+                    "memory_bytes": 83324120
+                },
+                "collect.links": {
+                    "calls": 45,
+                    "rows": 0,
+                    "time_ms": 89.95,
+                    "queries": 10,
+                    "memory_bytes": 706640
+                },
+                "collect.join_rows": {
+                    "calls": 10,
+                    "rows": 1858,
+                    "time_ms": 19.33,
+                    "queries": 10,
+                    "memory_bytes": 1807416
+                },
+                "collect.reverse_discovery": {
+                    "calls": 3,
+                    "rows": 0,
+                    "time_ms": 231.83,
+                    "queries": 10,
+                    "memory_bytes": 64641272
+                },
+                "collect.walk": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1331.45,
+                    "queries": 195,
+                    "memory_bytes": 199607824
+                },
+                "collect": {
+                    "calls": 1,
+                    "rows": 41471,
+                    "time_ms": 1677.06,
+                    "queries": 196,
+                    "memory_bytes": 35050640
+                },
+                "collect.discovery_report": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 11.24,
+                    "queries": 0,
+                    "memory_bytes": 3480
+                },
+                "collect.ordering": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 267.81,
+                    "queries": 0,
+                    "memory_bytes": 7019184
+                },
+                "collect.tables": {
+                    "calls": 1,
+                    "rows": 2787,
+                    "time_ms": 83.02,
+                    "queries": 15,
+                    "memory_bytes": 2631264
+                },
+                "delete": {
+                    "calls": 1,
+                    "rows": 44258,
+                    "time_ms": 2547.61,
+                    "queries": 282,
+                    "memory_bytes": 39366296
+                }
+            },
+            "elapsed_s": 14.2
+        },
+        {
+            "scenario": "import_1pct",
+            "description": "Imports the subset_1pct SQL dump after its records were deleted.",
+            "status": "ok",
+            "iterations": 3,
+            "wall_ms": {
+                "median": 532.95,
+                "min": 508.71,
+                "max": 624.38,
+                "samples": [
+                    532.95,
+                    508.71,
+                    624.38
+                ]
+            },
+            "queries": 467,
+            "records": 44258,
+            "statements": 465,
+            "output_bytes": 10883749,
+            "peak_memory_bytes": 197720752,
+            "records_per_sec": 83044,
+            "queries_per_record": 0.0106,
+            "consistent": true,
+            "phases": {
+                "import": {
+                    "calls": 1,
+                    "rows": 0,
+                    "time_ms": 532.92,
+                    "queries": 467,
+                    "memory_bytes": 784
+                }
+            },
+            "elapsed_s": 14.4
+        }
+    ]
+}

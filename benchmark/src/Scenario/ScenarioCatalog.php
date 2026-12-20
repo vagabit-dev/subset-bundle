@@ -37,6 +37,11 @@ final class ScenarioCatalog
                 static fn (BenchmarkContext $context) => Dumps::customerPercentage($context, 'subset_10pct', 10),
             ),
             new DumpScenario(
+                'subset_fixed',
+                'First 200 customers with their orders and lines (discovered backwards) and linked audit_log rows, as SQL.',
+                static fn (BenchmarkContext $context) => Dumps::customerCount($context, 'subset_fixed', 200),
+            ),
+            new DumpScenario(
                 'autodiscovery_d1',
                 'Products 1–10 with every order line referencing them (autodiscovery depth 1) and their owning graph, as SQL.',
                 static fn (BenchmarkContext $context) => Dumps::autodiscovery($context, 'autodiscovery_d1', Product::class, range(1, 10), 1),
