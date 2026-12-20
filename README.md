@@ -64,7 +64,7 @@ The bundle follows Doctrine relationships to include records needed by the selec
 
 ## Documentation
 
-Start with the [user guide](docs/documentation.md), then follow a topic as needed:
+Start with the [user guide](docs/README.md), then follow a topic as needed:
 
 - [Select records](docs/selecting-records.md) · [include related records](docs/related-records.md) · [include unmapped tables](docs/unmapped-tables.md)
 - [Choose output](docs/output.md) · [import and delete](docs/import-and-delete.md)

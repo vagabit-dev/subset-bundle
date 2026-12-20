@@ -1,6 +1,6 @@
 # Configuration and command reference
 
-This page lists the main YAML settings and console options. For explanations and examples, start with the [user guide](documentation.md) and follow its topic links.
+This page lists the main YAML settings and console options. For explanations and examples, start with the [user guide](README.md) and follow its topic links.
 
 ## Global configuration
 
