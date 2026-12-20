@@ -18,8 +18,9 @@ use Vagabit\SubsetBundle\Anonymization\Validation\Renderer\TextReportRenderer;
 use Vagabit\SubsetBundle\Config\AdHocDumpFactory;
 use Vagabit\SubsetBundle\Config\DumpProviderInterface;
 use Vagabit\SubsetBundle\Config\DumpRegistry;
-use Vagabit\SubsetBundle\Command\SubsetImportCommand;
+use Vagabit\SubsetBundle\Command\AnonymizeDatabaseCommand;
 use Vagabit\SubsetBundle\Command\AnonymizationScanCommand;
+use Vagabit\SubsetBundle\Command\SubsetImportCommand;
 use Vagabit\SubsetBundle\Command\SubsetDumpCommand;
 use Vagabit\SubsetBundle\Dumper\GraphCollector;
 use Vagabit\SubsetBundle\Dumper\BatchedRowFetcher;
@@ -33,6 +34,16 @@ use Vagabit\SubsetBundle\Dumper\SqlWriter;
 use Vagabit\SubsetBundle\Exporter\CsvDumpExporter;
 use Vagabit\SubsetBundle\Exporter\DumpExporterInterface;
 use Vagabit\SubsetBundle\Exporter\SqlDumpExporter;
+use Vagabit\SubsetBundle\FullDump\DatabaseAnonymizer;
+use Vagabit\SubsetBundle\FullDump\FullTableStreamer;
+use Vagabit\SubsetBundle\FullDump\FullDumpPlan;
+use Vagabit\SubsetBundle\FullDump\PreparedFullDump;
+use Vagabit\SubsetBundle\FullDump\TablePlan;
+use Vagabit\SubsetBundle\FullDump\Copy\MysqlCopier;
+use Vagabit\SubsetBundle\FullDump\Copy\PostgresCopier;
+use Vagabit\SubsetBundle\FullDump\Copy\ProcessRunnerInterface;
+use Vagabit\SubsetBundle\FullDump\Copy\SqliteCopier;
+use Vagabit\SubsetBundle\FullDump\Copy\SymfonyProcessRunner;
 use Vagabit\SubsetBundle\Incremental\JsonFileManifestStore;
 use Vagabit\SubsetBundle\Incremental\IncrementalPlanner;
 use Vagabit\SubsetBundle\Incremental\ManifestStoreInterface;
@@ -49,7 +60,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 return static function (ContainerConfigurator $container): void {
     $services = $container->services()->defaults()->autowire()->autoconfigure();
     $services->load('Vagabit\\SubsetBundle\\', '../src/')
-        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Anonymization/Profile/AnonymizationProfile.php,Anonymization/Profile/EntityProfile.php,Anonymization/Profile/FieldClassification.php,Anonymization/Profile/ProfileField.php,Anonymization/Profile/TableProfile.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/TableSelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception,Exporter/DumpExporterInterface.php,Exporter/ExportContext.php,Dumper/DeleteResult.php,Dumper/MaxRecordsGuard.php}');
+        ->exclude('../src/{VagabitSubsetBundle.php,Anonymization/AnonymizationConfig.php,Anonymization/AnonymizationContext.php,Anonymization/FieldAnonymizerInterface.php,Anonymization/FieldRule.php,Anonymization/Profile/AnonymizationProfile.php,Anonymization/Profile/EntityProfile.php,Anonymization/Profile/FieldClassification.php,Anonymization/Profile/ProfileField.php,Anonymization/Profile/TableProfile.php,Config/DumpOptions.php,Config/EntitySelection.php,Config/TableSelection.php,Config/DumpConfig.php,Config/DumpProviderInterface.php,Config/DumpRegistry.php,Command/ConsoleProgressListener.php,DependencyInjection,Exception,Exporter/DumpExporterInterface.php,Exporter/StreamingDumpExporterInterface.php,Exporter/ExportContext.php,FullDump/FullDumpPlan.php,FullDump/TablePlan.php,FullDump/PreparedFullDump.php,FullDump/Copy/DatabaseCopierInterface.php,FullDump/Copy/ProcessRunnerInterface.php,Dumper/DeleteResult.php,Dumper/MaxRecordsGuard.php}');
 
     $services->set(ProfileRegistry::class)
         ->arg('$profiles', '%vagabit_subset.anonymization_profiles%');
@@ -117,6 +128,8 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$profiler', service(SubsetProfiler::class))
         ->arg('$manifestStore', service(ManifestStoreInterface::class))
         ->arg('$incrementalPlanner', service(IncrementalPlanner::class))
+        ->arg('$databaseAnonymizer', service(DatabaseAnonymizer::class))
+        ->arg('$fullTableStreamer', service(FullTableStreamer::class))
         ->arg('$incrementalEnabled', '%vagabit_subset.incremental.enabled%');
     $services->set(SubsetDeleter::class)
         ->arg('$profiler', service(SubsetProfiler::class));
@@ -131,5 +144,19 @@ return static function (ContainerConfigurator $container): void {
     $services->set(SubsetImporter::class)
         ->arg('$profiler', service(SubsetProfiler::class));
     $services->set(SubsetImportCommand::class)
+        ->tag('console.command');
+    $services->set(DatabaseAnonymizer::class)
+        ->arg('$globalAnonymization', '%vagabit_subset.anonymization%')
+        ->arg('$configDirectory', '%vagabit_subset.config_dir%')
+        ->arg('$databaseCopiers', tagged_iterator('vagabit_subset.database_copier'));
+    $services->set(SymfonyProcessRunner::class);
+    $services->alias(ProcessRunnerInterface::class, SymfonyProcessRunner::class);
+    $services->set(PostgresCopier::class)
+        ->tag('vagabit_subset.database_copier');
+    $services->set(MysqlCopier::class)
+        ->tag('vagabit_subset.database_copier');
+    $services->set(SqliteCopier::class)
+        ->tag('vagabit_subset.database_copier');
+    $services->set(AnonymizeDatabaseCommand::class)
         ->tag('console.command');
 };
