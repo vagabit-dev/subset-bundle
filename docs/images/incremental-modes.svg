@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="title description">
+  <title id="title">What incremental dump modes write</title>
+  <desc id="description">The new mode exports new rows and advances the manifest while retaining old fingerprints for modified rows. The changes mode exports new and modified rows and updates the manifest. The report mode writes no data rows and leaves the manifest unchanged.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f5f8ff"/>
+      <stop offset="1" stop-color="#f1fbf8"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".08"/>
+    </filter>
+    <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.muted{fill:#71819a}</style>
+  </defs>
+  <rect width="1200" height="470" rx="22" fill="url(#canvas)"/>
+  <text x="36" y="42" font-size="11" font-weight="700" letter-spacing="1.5" fill="#3976c9">PICK THE OUTPUT YOU NEED</text>
+  <text x="36" y="74" font-size="24" font-weight="750" fill="#142844">Rows written and what happens to the manifest</text>
+  <g filter="url(#shadow)">
+    <rect x="36" y="108" width="354" height="310" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="423" y="108" width="354" height="310" rx="16" fill="#fff" stroke="#f1e3c8"/>
+    <rect x="810" y="108" width="354" height="310" rx="16" fill="#fff" stroke="#dce9e9"/>
+  </g>
+  <text x="62" y="145" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">MODE</text>
+  <text x="62" y="178" class="mono" font-size="22" font-weight="700" fill="#172b4d">new</text>
+  <text x="62" y="217" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">ROWS WRITTEN</text>
+  <rect x="62" y="232" width="80" height="30" rx="15" fill="#e7f7f3"/>
+  <text x="102" y="252" text-anchor="middle" font-size="12" font-weight="700" fill="#0b817e">NEW</text>
+  <text x="62" y="283" font-size="13" class="muted">Modified rows are reported,</text>
+  <text x="62" y="303" font-size="13" class="muted">not exported as updates.</text>
+  <path d="M62 322H364" stroke="#e5edf5"/>
+  <text x="62" y="350" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">MANIFEST</text>
+  <text x="62" y="374" font-size="13" fill="#172b4d">Advances; modified rows keep</text>
+  <text x="62" y="394" font-size="13" fill="#172b4d">their previous fingerprint.</text>
+
+  <text x="449" y="145" font-size="11" font-weight="700" letter-spacing="1" fill="#a96b13">MODE</text>
+  <text x="449" y="178" class="mono" font-size="22" font-weight="700" fill="#172b4d">changes</text>
+  <text x="449" y="217" font-size="11" font-weight="700" letter-spacing="1" fill="#a96b13">ROWS WRITTEN</text>
+  <rect x="449" y="232" width="80" height="30" rx="15" fill="#e7f7f3"/>
+  <text x="489" y="252" text-anchor="middle" font-size="12" font-weight="700" fill="#0b817e">NEW</text>
+  <rect x="539" y="232" width="112" height="30" rx="15" fill="#fff2d9"/>
+  <text x="595" y="252" text-anchor="middle" font-size="12" font-weight="700" fill="#a96b13">MODIFIED</text>
+  <text x="449" y="283" font-size="13" class="muted">Modified SQL rows use UPDATE;</text>
+  <text x="449" y="303" font-size="13" class="muted">CSV updates use .updates.csv.</text>
+  <path d="M449 322H751" stroke="#e5edf5"/>
+  <text x="449" y="350" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">MANIFEST</text>
+  <text x="449" y="374" font-size="13" fill="#172b4d">Advances to the current selection;</text>
+  <text x="449" y="394" font-size="13" fill="#172b4d">gone rows are removed from it.</text>
+
+  <text x="836" y="145" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">MODE</text>
+  <text x="836" y="178" class="mono" font-size="22" font-weight="700" fill="#172b4d">report</text>
+  <text x="836" y="217" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">ROWS WRITTEN</text>
+  <text x="836" y="250" font-size="17" font-weight="700" fill="#172b4d">None</text>
+  <text x="836" y="283" font-size="13" class="muted">Writes a .changes.json report</text>
+  <text x="836" y="303" font-size="13" class="muted">with counts and record keys.</text>
+  <path d="M836 322H1138" stroke="#e5edf5"/>
+  <text x="836" y="350" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">MANIFEST</text>
+  <text x="836" y="374" font-size="13" fill="#172b4d">Unchanged; report mode never</text>
+  <text x="836" y="394" font-size="13" fill="#172b4d">advances the saved state.</text>
+  <text x="36" y="449" font-size="13" fill="#667991">Every explicit incremental mode writes a change report; --dry-run also writes the report but never updates the manifest.</text>
+</svg>
