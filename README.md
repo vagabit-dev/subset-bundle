@@ -63,8 +63,10 @@ Start with the [user guide](docs/documentation.md), then follow a topic as neede
 - [Select records](docs/selecting-records.md) · [include related records](docs/related-records.md) · [include unmapped tables](docs/unmapped-tables.md)
 - [Choose output](docs/output.md) · [import and delete](docs/import-and-delete.md)
 - [Anonymize fields and review profiles](docs/anonymization.md)
-- [Incremental exports](docs/incremental-dumps.md) · [work with a full database](docs/full-database.md)
-- [Work with dumps programmatically](docs/programmatic-dumps.md) · [configuration and command reference](docs/reference.md)
+- [Incremental exports](docs/incremental-dumps.md) 
+- [Work with a full database](docs/full-database.md)
+- [Work with dumps programmatically](docs/programmatic-dumps.md) 
+- [Configuration and command reference](docs/reference.md)
 - Performance: [profile a dump and improve performance](docs/performance.md) · [benchmark results](docs/benchmarks.md)
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development and test instructions. This project is licensed under the [MIT License](LICENSE).
