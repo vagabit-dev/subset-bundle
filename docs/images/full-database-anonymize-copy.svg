@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="title description">
+  <title id="title">How anonymize-database updates a copy</title>
+  <desc id="description">Four steps: optionally copy the source into an empty target with the platform tools, plan and split the rules into SQL and PHP rules, apply PHP rules in primary-key batches, then apply SQL rules with one UPDATE per table. The source is only read; the target is changed in place.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5f8ff"/><stop offset="1" stop-color="#f1fbf8"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".08"/></filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#8ba1bd"/></marker>
+    <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.muted{fill:#71819a}</style>
+  </defs>
+  <rect width="1200" height="400" rx="22" fill="url(#canvas)"/>
+  <text x="36" y="42" font-size="11" font-weight="700" letter-spacing="1.5" fill="#3976c9">STRATEGY 1 · ANONYMIZE A SEPARATE COPY</text>
+  <text x="36" y="74" font-size="24" font-weight="750" fill="#142844">Copy, plan, then rewrite only the personal columns in the target</text>
+
+  <g filter="url(#shadow)">
+    <rect x="36" y="110" width="255" height="190" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="321" y="110" width="255" height="190" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="606" y="110" width="255" height="190" rx="16" fill="#fff" stroke="#f1e3c8"/>
+    <rect x="891" y="110" width="255" height="190" rx="16" fill="#fff" stroke="#dce9e9"/>
+  </g>
+
+  <text x="60" y="144" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">STEP 1 · OPTIONAL</text>
+  <text x="60" y="172" font-size="18" font-weight="700" fill="#172b4d">Copy source → target</text>
+  <text x="60" y="198" class="mono" font-size="12" fill="#334b66">--copy-from=default</text>
+  <text x="60" y="226" font-size="13" class="muted">pg_dump / pg_restore</text>
+  <text x="60" y="248" font-size="13" class="muted">mysqldump / mysql</text>
+  <text x="60" y="270" font-size="13" class="muted">SQLite: file copy</text>
+
+  <text x="345" y="144" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">STEP 2</text>
+  <text x="345" y="172" font-size="18" font-weight="700" fill="#172b4d">Plan the rules</text>
+  <text x="345" y="198" font-size="13" class="muted">Mapping + every physical table</text>
+  <text x="345" y="220" font-size="13" class="muted">Strict profile validation</text>
+  <rect x="345" y="242" width="92" height="29" rx="14" fill="#e7f7f3"/><text x="391" y="261" text-anchor="middle" font-size="12" font-weight="700" fill="#0b817e">SQL RULES</text>
+  <rect x="447" y="242" width="92" height="29" rx="14" fill="#fff2d9"/><text x="493" y="261" text-anchor="middle" font-size="12" font-weight="700" fill="#a96b13">PHP RULES</text>
+
+  <text x="630" y="144" font-size="11" font-weight="700" letter-spacing="1" fill="#a96b13">STEP 3 · PHP RULES</text>
+  <text x="630" y="172" font-size="18" font-weight="700" fill="#172b4d">Rewrite in batches</text>
+  <text x="630" y="198" font-size="13" class="muted">Rows in primary-key order</text>
+  <text x="630" y="220" font-size="13" class="muted">--batch-size rows (default 1000)</text>
+  <text x="630" y="242" font-size="13" class="muted">Originals read from the source</text>
+  <text x="630" y="264" font-size="13" class="muted">One transaction per batch</text>
+
+  <text x="915" y="144" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">STEP 4 · SQL RULES</text>
+  <text x="915" y="172" font-size="18" font-weight="700" fill="#172b4d">One UPDATE per table</text>
+  <text x="915" y="198" font-size="13" class="muted">fixed, null</text>
+  <text x="915" y="220" font-size="13" class="muted">same-row field / template</text>
+  <text x="915" y="242" font-size="13" class="muted">hmac on PostgreSQL text</text>
+  <text x="915" y="264" font-size="13" class="muted">Fastest path, used when possible</text>
+
+  <path d="M291 205H317" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M576 205H602" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M861 205H887" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="36" y="324" width="150" height="29" rx="14" fill="#eaf3ff"/><text x="111" y="343" text-anchor="middle" font-size="12" font-weight="700" fill="#2865a5">SOURCE: READ ONLY</text>
+  <rect x="198" y="324" width="210" height="29" rx="14" fill="#fff2d9"/><text x="303" y="343" text-anchor="middle" font-size="12" font-weight="700" fill="#a96b13">TARGET: CHANGED IN PLACE</text>
+  <text x="426" y="343" font-size="13" fill="#667991">Tables without rules are never touched · no global rollback, restart from a fresh copy on failure</text>
+  <text x="36" y="378" font-size="13" fill="#667991">Use --dry-run to preview every table and the SQL/PHP split · --sql-only writes the SQL rules as a reviewable script.</text>
+</svg>

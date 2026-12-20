@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-labelledby="title description">
+  <title id="title">The two full-database strategies</title>
+  <desc id="description">The source database is only read. Strategy one copies it into a separate database and anonymizes the copy in place, giving a database you can connect to. Strategy two streams every table through the anonymizer into SQL or CSV files without changing any database.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5f8ff"/><stop offset="1" stop-color="#f1fbf8"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".08"/></filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#8ba1bd"/></marker>
+    <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.muted{fill:#71819a}</style>
+  </defs>
+  <rect width="1200" height="420" rx="22" fill="url(#canvas)"/>
+  <text x="36" y="42" font-size="11" font-weight="700" letter-spacing="1.5" fill="#3976c9">TWO FULL-DATABASE STRATEGIES</text>
+  <text x="36" y="74" font-size="24" font-weight="750" fill="#142844">Keep every table and every row, replace only the personal fields</text>
+
+  <g filter="url(#shadow)">
+    <rect x="40" y="130" width="220" height="210" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="380" y="110" width="360" height="110" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="380" y="250" width="360" height="110" rx="16" fill="#fff" stroke="#dce9e9"/>
+    <rect x="860" y="110" width="300" height="110" rx="16" fill="#fff" stroke="#dce7f3"/>
+    <rect x="860" y="250" width="300" height="110" rx="16" fill="#fff" stroke="#dce9e9"/>
+  </g>
+
+  <text x="64" y="164" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">SOURCE</text>
+  <text x="64" y="194" font-size="18" font-weight="700" fill="#172b4d">Original database</text>
+  <text x="64" y="218" font-size="13" class="muted">only read, never changed</text>
+  <rect x="64" y="238" width="172" height="20" rx="5" fill="#eaf3ff"/>
+  <rect x="64" y="266" width="172" height="20" rx="5" fill="#eaf3ff"/>
+  <rect x="64" y="294" width="172" height="20" rx="5" fill="#eaf3ff"/>
+  <text x="74" y="252" class="mono" font-size="11" fill="#2865a5">customer</text>
+  <text x="74" y="280" class="mono" font-size="11" fill="#2865a5">order</text>
+  <text x="74" y="308" class="mono" font-size="11" fill="#2865a5">audit_log (unmapped)</text>
+
+  <path d="M260 205C318 205 318 165 372 165" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M260 265C318 265 318 305 372 305" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <text x="404" y="142" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">STRATEGY 1 · IN PLACE</text>
+  <text x="404" y="170" font-size="18" font-weight="700" fill="#172b4d">Anonymize a separate copy</text>
+  <text x="404" y="193" class="mono" font-size="12" fill="#334b66">vagabit:subset:anonymize-database</text>
+  <text x="404" y="210" font-size="13" class="muted">copy → plan → UPDATE the copy</text>
+
+  <text x="404" y="282" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">STRATEGY 2 · STREAMING</text>
+  <text x="404" y="310" font-size="18" font-weight="700" fill="#172b4d">Stream every table to files</text>
+  <text x="404" y="333" class="mono" font-size="12" fill="#334b66">vagabit:subset:dump --full</text>
+  <text x="404" y="350" font-size="13" class="muted">read in batches → anonymize in PHP</text>
+
+  <path d="M740 165H850" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M740 305H850" fill="none" stroke="#8ba1bd" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <text x="884" y="142" font-size="11" font-weight="700" letter-spacing="1" fill="#3976c9">RESULT</text>
+  <text x="884" y="170" font-size="18" font-weight="700" fill="#172b4d">Anonymized database</text>
+  <text x="884" y="195" font-size="13" class="muted">connect your application right away</text>
+
+  <text x="884" y="282" font-size="11" font-weight="700" letter-spacing="1" fill="#0e8f91">RESULT</text>
+  <text x="884" y="310" font-size="18" font-weight="700" fill="#172b4d">SQL or CSV files</text>
+  <text x="884" y="335" font-size="13" class="muted">ship, archive, or load elsewhere</text>
+
+  <text x="40" y="395" font-size="13" fill="#667991">Both: a named profile is required · strict validation is always on · plain runs are refused unless allow_plain is set.</text>
+</svg>

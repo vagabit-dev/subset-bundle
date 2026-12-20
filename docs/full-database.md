@@ -8,6 +8,8 @@ Copying production as-is would also copy its personal data. The full-database wo
 
 There are two workflows. Choose one based on where the anonymized data should end up:
 
+![The source database is only read: one strategy anonymizes a separate copy in place, the other streams every table to SQL or CSV files](images/full-database-strategies.svg)
+
 | You want... | Use | What changes |
 | --- | --- | --- |
 | A working database that you can connect to right away | [Anonymize a separate database copy](#anonymize-a-separate-database-copy) | A **copy** of the database is updated in place. The source is only read. |
@@ -63,6 +65,8 @@ The dry run lists every table with its row count and shows which columns are han
 The command asks for confirmation. A non-interactive run, such as a CI job, requires `--force`.
 
 ### How it works
+
+![Copy the source, plan and split the rules, apply PHP rules in batches, then apply SQL rules with one UPDATE per table](images/full-database-anonymize-copy.svg)
 
 1. **Copy (optional).** With `--copy-from`, the source is copied into the target using the platform's own tools:
    - PostgreSQL uses `pg_dump` and `pg_restore`.
@@ -123,6 +127,8 @@ bin/console vagabit:subset:dump full_export --format=csv
 You can also pass `--full` to `vagabit:subset:dump` to turn a configured dump into a streaming export for one run.
 
 ### How it works
+
+![Every table is read in batches, anonymized in PHP, and written to SQL or CSV files without changing any database](images/full-database-stream.svg)
 
 1. The same planning step as above determines the rules for every table and validates the profile strictly.
 2. Each table is read in batches. A table with a primary key is read in key order. A table without one is read with a database cursor.

@@ -8,6 +8,43 @@ A database record often depends on other records. For example, an order line ref
 
 By default, the bundle follows an entity's owning to-one relationships. An **owning relationship** is the side that stores the foreign key. If a selected order line points to an order, the order is included. This continues recursively, and each record is written once.
 
+## Include records that point to a seed
+
+The normal dependency direction follows a selected row to the rows it references. `referencing` adds rows that point back to a seed, such as order lines that point to a selected order:
+
+```yaml
+dumps:
+    one_order:
+        entities:
+            - class: App\Entity\PurchaseOrder
+              ids: [42]
+              referencing:
+                  - class: App\Entity\OrderLine
+```
+
+By default, each referencing entity must have an owning relationship to the seed. Use `referenced` to identify a related entity reached through an association path, or `property` to restrict which association on the referencing class must match. These are mapped association paths, with dots between fields. Set `follow_association: true` when you also want every association of each matched referencing record; this can greatly expand the selection.
+
+## Discover incoming references automatically
+
+`autodiscovery` looks for rows whose owning to-one relationship points to a selected row. Unlike an explicit `referencing` entry, it does not require you to name each referencing class.
+
+```yaml
+dumps:
+    support_case:
+        options:
+            autodiscovery: true
+            autodiscovery_depth: 2
+            autodiscovery_exclude:
+                - App\Entity\AuditLog
+        entities:
+            - class: App\Entity\Customer
+              ids: [42]
+```
+
+The default depth is `1`: selected records are at depth `0`, and records found pointing to them are at depth `1`. A depth of `2` also looks for rows pointing to those newly found rows. Set the depth to `null` for unlimited reverse discovery. Only selected records and records found by reverse discovery are searched in this direction; forward dependencies are still included normally. Many-to-many reverse discovery is not part of this feature. Use `follow_many_to_many` for those links.
+
+`autodiscovery_exclude` skips the listed classes and their subclasses during reverse discovery. An excluded class can still enter the export as a normal forward dependency. Explicit `referencing` entries continue to work when autodiscovery is enabled.
+
 ## Many-to-many relationships
 
 In a **many-to-many relationship**, each record on one side can be linked to many records on the other side. For example, an article can have many tags, and a tag can be used by many articles. The database stores these links in a separate **join table** (here `article_tag`) that has one row for each article–tag pair.
@@ -60,43 +97,6 @@ vagabit_subset:
 ```
 
 `true` and `false` are also accepted and mean `both` and `none`.
-
-## Include records that point to a seed
-
-The normal dependency direction follows a selected row to the rows it references. `referencing` adds rows that point back to a seed, such as order lines that point to a selected order:
-
-```yaml
-dumps:
-    one_order:
-        entities:
-            - class: App\Entity\PurchaseOrder
-              ids: [42]
-              referencing:
-                  - class: App\Entity\OrderLine
-```
-
-By default, each referencing entity must have an owning relationship to the seed. Use `referenced` to identify a related entity reached through an association path, or `property` to restrict which association on the referencing class must match. These are mapped association paths, with dots between fields. Set `follow_association: true` when you also want every association of each matched referencing record; this can greatly expand the selection.
-
-## Discover incoming references automatically
-
-`autodiscovery` looks for rows whose owning to-one relationship points to a selected row. Unlike an explicit `referencing` entry, it does not require you to name each referencing class.
-
-```yaml
-dumps:
-    support_case:
-        options:
-            autodiscovery: true
-            autodiscovery_depth: 2
-            autodiscovery_exclude:
-                - App\Entity\AuditLog
-        entities:
-            - class: App\Entity\Customer
-              ids: [42]
-```
-
-The default depth is `1`: selected records are at depth `0`, and records found pointing to them are at depth `1`. A depth of `2` also looks for rows pointing to those newly found rows. Set the depth to `null` for unlimited reverse discovery. Only selected records and records found by reverse discovery are searched in this direction; forward dependencies are still included normally. Many-to-many reverse discovery is not part of this feature. Use `follow_many_to_many` for those links.
-
-`autodiscovery_exclude` skips the listed classes and their subclasses during reverse discovery. An excluded class can still enter the export as a normal forward dependency. Explicit `referencing` entries continue to work when autodiscovery is enabled.
 
 ## Keep a broad selection manageable
 
