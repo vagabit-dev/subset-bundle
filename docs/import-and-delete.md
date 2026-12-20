@@ -24,6 +24,21 @@ The dump command can delete the selected records and collected dependencies inst
 bin/console vagabit:subset:dump customer_orders --delete --dry-run
 ```
 
+Example output (abridged; the names and counts depend on your selection):
+
+```text
+[OK] Dry run: would delete 4 rows (4 records) for "customer_orders".
+
+Summary
+Dump             Entity                         Count
+customer_orders  App\Entity\PurchaseOrder       1
+customer_orders  App\Entity\Customer            1
+customer_orders  App\Entity\Address             1
+customer_orders  App\Entity\Country             1
+```
+
+The preview reports the rows that would be removed; it does not delete them.
+
 Then run the deletion and confirm it:
 
 ```bash

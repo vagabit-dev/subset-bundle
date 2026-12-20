@@ -52,6 +52,12 @@ bin/console vagabit:subset:dump order_example --dry-run
 bin/console vagabit:subset:dump order_example
 ```
 
+Example output (abridged; the count depends on your selection):
+
+```text
+[OK] Dry run: collected 4 records for "order_example"; no export dump was written.
+```
+
 The bundle follows Doctrine relationships to include records needed by the selected order. Import the SQL into a configured target database with `bin/console vagabit:subset:import order_example --force`. Exports do not change the source database.
 
 ![A full database and a smaller anonymized copy for non-production use](docs/images/why-subset.svg)

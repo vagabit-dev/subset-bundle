@@ -232,6 +232,30 @@ Suppose a developer adds a `birthDate` field to `Customer` in a new feature bran
 5. **The decision is merged.** `bin/console vagabit:subset:anonymization:scan public_customers --target=dir --merge` moves the reviewed field into the profile. The change to `config/subset/anonymization/gdpr/Customer.yaml` is committed and reviewed like any other code.
 6. **Exports work again.** The check passes and the dump uses the new rule.
 
+An incomplete profile reports the field that needs a decision. Example output (abridged; the path is shortened):
+
+```text
+Anonymization profile "gdpr" is not valid for dump "public_customers" (1 entities, 1 issues)
+App\Entity\Customer (config/subset/anonymization/gdpr/Customer.yaml)
+  + birthDate       date_immutable       new field, not classified
+
+Fix: run  bin/console vagabit:subset:anonymization:scan public_customers --write
+     then review the generated pending files.
+```
+
+After every field has a decision, the check passes. Example output:
+
+```text
+Anonymization profile "gdpr" is valid for dump "public_customers" (1 entities, 0 issues)
+```
+
+When a merge leaves a field marked `rule: ~`, it reports the profile update and the pending file that still needs review. Example output:
+
+```text
+Merged: config/subset/anonymization/gdpr/Customer.yaml
+[WARNING] Pending review remains: config/subset/anonymization/gdpr/Customer.pending.yaml
+```
+
 The same steps apply when a field changes type, because a type change can change what the value contains.
 
 #### Protect the profile in continuous integration
@@ -256,6 +280,18 @@ jobs:
 ```
 
 The scan reads only Doctrine mapping information, not rows, so the job does not need a copy of your data. Your application still needs to start, so it must be able to build its Doctrine configuration in CI.
+
+With `--format=github`, an unclassified field is emitted as a pull-request annotation. Example output (abridged; the path is shortened):
+
+```text
+::error file="config/subset/anonymization/gdpr/Customer.yaml" title="+ App\Entity\Customer%3A%3AbirthDate"::new field%2C not classified
+```
+
+The GitHub format also reports a merge that leaves pending review as a warning annotation. Example output (abridged; the path is shortened):
+
+```text
+::warning file="config/subset/anonymization/gdpr/Customer.pending.yaml"::Pending anonymization review remains.
+```
 
 Some advice for CI:
 

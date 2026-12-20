@@ -108,10 +108,56 @@ Preview its size and reverse discovery with:
 bin/console vagabit:subset:dump support_case --summary
 ```
 
-The summary includes entity and table counts, reverse depths, discovered associations, and rows left beyond a finite discovery depth. Check whether a selection has a dependency cycle before exporting:
+Example output (abridged; names and counts depend on your selection):
+
+```text
+Summary: support_case
+
+Entity / table                         Count
+App\Entity\Address                    1
+App\Entity\Country                    1
+App\Entity\Customer                   1
+App\Entity\OrderLine                  3
+App\Entity\Payment                    1
+App\Entity\PurchaseOrder              2
+
+Reverse depth  Entity                    Count
+0              App\Entity\Customer      1
+1              App\Entity\PurchaseOrder 2
+2              App\Entity\OrderLine    3
+2              App\Entity\Payment      1
+
+Discovered association (Class::field → Target)             Rows  Nullable
+App\Entity\OrderLine::purchaseOrder → App\Entity\PurchaseOrder 3  No
+App\Entity\Payment::purchaseOrder → App\Entity\PurchaseOrder   1  No
+
+Cut off at depth limit
+Association                                      Rows  Nullable
+App\Entity\PaymentRefund::payment → App\Entity\Payment 1  No
+Total records: 9; maximum reverse depth reached: 2; BFS levels: 3.
+```
+
+The reverse-depth table shows records found at each step of incoming-reference discovery. The `PaymentRefund` row is beyond the configured depth limit, so it was reported as cut off rather than added to the selection. Check whether a selection has a dependency cycle before exporting:
 
 ```bash
 bin/console vagabit:subset:dump support_case --check-cycles
+```
+
+When there is no cycle, the command prints:
+
+```text
+[OK] No dependency cycles found in dump "support_case".
+```
+
+If it finds one, it prints the records and dependency direction. Example output (abridged, with placeholder keys; real reports use hashed record identifiers):
+
+```text
+[WARNING] Dump "support_case" contains 1 dependency cycle(s).
+
+Cycle 1 (2 records)
+App\Entity\RecordA:7a91…@record_a -> App\Entity\RecordB:1bc4…@record_b -> App\Entity\RecordA:7a91…@record_a
+  "App\Entity\RecordA:7a91…@record_a" depends on "App\Entity\RecordB:1bc4…@record_b"
+  "App\Entity\RecordB:1bc4…@record_b" depends on "App\Entity\RecordA:7a91…@record_a"
 ```
 
 The cycle check reports cycles without writing an export. See [output](output.md) for foreign-key handling and [performance](performance.md) for ways to keep large selections manageable.

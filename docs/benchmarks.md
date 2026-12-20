@@ -6,7 +6,7 @@ How long subset dumps, deletes and imports take on real database engines with ge
 
 > [!WARNING]
 > **Preliminary results.**
-> - Measured in Docker on macOS (Docker Desktop/OrbStack VM), where file I/O and virtualization add noise. Publish numbers from a quiet Linux host.
+> - Measured in Docker on macOS (Docker Desktop/OrbStack VM), where file I/O and virtualization add noise.
 
 - [How to estimate your case](#how-to-estimate-your-case)
 - [Results by scale](#results-by-scale)
@@ -1360,7 +1360,7 @@ Cores and RAM are what the PHP container could see; the database containers are 
 **Caveats.**
 
 - Databases run locally next to PHP, so network latency is negligible; see [How to estimate your case](#how-to-estimate-your-case) for remote databases.
-- Docker on macOS (Docker Desktop, OrbStack) runs containers in a VM with slower file I/O and more noise. Publish numbers measured on a quiet Linux host.
+- Docker on macOS (Docker Desktop, OrbStack) runs containers in a VM with slower file I/O and more noise than a native Linux host.
 - Results vary between runs and machines; compare numbers from the same environment only, and look at min–max in the detailed tables.
 - The schema is one realistic shape, not yours: many narrow tables or very wide rows change the per-record cost.
 

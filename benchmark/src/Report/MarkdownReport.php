@@ -77,12 +77,12 @@ final class MarkdownReport
         $documents = $this->allDocuments();
         $iterations = min(array_map(static fn (array $document): int => (int) ($document['settings']['iterations'] ?? 0), $documents));
         if ($iterations < 3) {
-            $warnings[] = sprintf('Only %d measured iteration%s per scenario; medians of at least 3 are recommended.', $iterations, $iterations === 1 ? '' : 's');
+            $warnings[] = sprintf('Only %d measured iteration%s per scenario, so medians are less reliable.', $iterations, $iterations === 1 ? '' : 's');
         }
         foreach ($documents as $document) {
             $env = $document['env'];
             if (str_starts_with((string) ($env['host_os'] ?? ''), 'Darwin') || preg_match('/linuxkit|orbstack/i', (string) $env['os'])) {
-                $warnings[] = 'Measured in Docker on macOS (Docker Desktop/OrbStack VM), where file I/O and virtualization add noise. Publish numbers from a quiet Linux host.';
+                $warnings[] = 'Measured in Docker on macOS (Docker Desktop/OrbStack VM), where file I/O and virtualization add noise.';
                 break;
             }
         }
@@ -375,7 +375,7 @@ final class MarkdownReport
             '**Caveats.**',
             '',
             '- Databases run locally next to PHP, so network latency is negligible; see [How to estimate your case](#how-to-estimate-your-case) for remote databases.',
-            '- Docker on macOS (Docker Desktop, OrbStack) runs containers in a VM with slower file I/O and more noise. Publish numbers measured on a quiet Linux host.',
+            '- Docker on macOS (Docker Desktop, OrbStack) runs containers in a VM with slower file I/O and more noise than a native Linux host.',
             '- Results vary between runs and machines; compare numbers from the same environment only, and look at min–max in the detailed tables.',
             '- The schema is one realistic shape, not yours: many narrow tables or very wide rows change the per-record cost.',
             '',
